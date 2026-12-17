@@ -1,25 +1,32 @@
 // desktop/plugin.js - the console's first native page in the Hermes app: "Waiting for you".
 //
-// READ ONLY, on purpose. It lists which agents have an approval or a question open in a conversation this console started, what the
-// conversation is called and when it started (Hermes 1.0 does not say since when it waits), and says where to answer. It never answers: the answer goes through the console's chat,
-// which holds the passkey rule, the wrong-conversation guard and the "may not have arrived" notice, and this file has no copy of them.
+// READ ONLY, on purpose. It lists the tickets that wait on you (M558) and the agents that have an approval or a question open in a
+// conversation this console started. It never answers: the answer goes through the console, which holds the passkey rule, the
+// wrong-conversation guard and the "may not have arrived" notice, and this file has no copy of them.
 //
 // Data: the console's own GET routes through ctx.rest and Hermes' `session.active_list` through host.request. Server and agent text is only
 // ever a React child; no innerHTML, no eval, no fetch, no import beyond the two the loader allows.
 
 // A namespace import: an older app missing an export gives `undefined`, where a named import would fail the whole load.
 import * as SDK from '@hermes/plugin-sdk'
-import { createElement as h } from 'react'
+import { createElement as h, useEffect } from 'react'
 
-// The installer renames this id in the copy; ctx.rest reaches the console of the same name.
+// The installer renames this id in the copy.
 const ID = 'mission-control'
-const { ROUTES_AREA, SIDEBAR_NAV_AREA, STATUSBAR_AREAS, THEMES_AREA, host, useQuery } = SDK
-// Two installed copies must not share an address or name: both come from the id.
+const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
 const PATH = `/${ID}-waiting`
+const SQUAD_PATH = `/${ID}-squad`
 const SUFFIX = TAG ? ` (${TAG})` : ''
 const EVERY = 30000
+// GET /tickets reads every board, so it is asked less often than the chat part.
+const TIX_EVERY = 120000
+const MAX_TIX = 25
+const MAX_STUCK = 10
 const MAX_ROWS = 200
+const MAX_PEOPLE = 40
+const MAX_MSGS = 5
+const MAX_TEXT = 240
 const MAX_TITLE = 200
 const MAX_LABEL = 100
 const CHUNK = 4
@@ -32,7 +39,16 @@ const STRINGS = {
     title: 'Waiting for you',
     themeLabel: 'Mission Control paper',
     themeNote: 'The console\'s look: warm paper and ink, light and dark. Colours and fonts only.',
-    intro: 'Approvals and questions your agents asked in the Mission Control chat and that are still open.',
+    intro: 'Tickets your agents are blocked on, and approvals and questions from the Mission Control chat, that are still open.',
+    tix: plural('1 ticket is waiting on you', '{n} tickets are waiting on you'),
+    asks: plural('1 question', '{n} questions'),
+    asked: t => `asked ${t}`,
+    view: 'Open',
+    tixError: 'Tickets could not be read right now. They will be tried again.',
+    tixPartial: 'Some tickets could not be read, so more may be waiting.',
+    stuck: plural('1 stuck mission is waiting on you', '{n} stuck missions are waiting on you'),
+    ownerChat: 'Chat approvals are only shown to the owner.',
+    ownerTix: 'Tickets are only shown to the owner.',
     count: plural('1 conversation is waiting for your answer', '{n} conversations are waiting for your answer'),
     empty: 'Nothing is waiting for you.',
     hint: 'Answer it in Mission Control: the approval and its safety checks live there. This page only shows what waits.',
@@ -45,16 +61,45 @@ const STRINGS = {
     error: 'What waits could not be read right now. It will be tried again.',
     unknown: 'This Hermes does not say what waits.',
     stale: 'Not everything could be read just now, so this list may be out of date.',
-    owner: 'The list of waiting conversations is only shown to the owner.',
+    owner: 'What is waiting is only shown to the owner.',
     bar: n => `${n} waiting`,
     more: n => `+${n} more not shown`,
+    squadTitle: 'Your squad',
+    squadIntro: 'Who is in the squad, what each one does, and the newest group chat messages.',
+    squadLoading: 'Looking at the squad...',
+    squadError: 'The squad could not be read right now. It will be tried again.',
+    squadOwner: 'The squad is only shown to the owner.',
+    squadEmpty: 'No agents are in the squad yet.',
+    squadCount: (n, a) => (a === null ? `${n} in the squad` : `${n} in the squad, ${a} at work`),
+    sWork: 'At work',
+    sWait: 'Waiting on you',
+    sNone: 'No run recorded',
+    sUnknown: 'State not known',
+    squadLatest: (room, when) => `Newest messages in ${[room, when].filter(Boolean).join(', ')}`,
+    squadNoRooms: 'There is no group chat yet.',
+    squadNoMsgs: 'No messages in that chat yet.',
+    squadPartial: 'The group chat could not be fully read just now, so this may be out of date.',
+    squadBoards: 'Not every board could be read, so what each agent is doing is not known.',
+    squadYou: 'No agents or group chats are shown to you.',
+    squadUnsure: 'Who is looking could not be read, so what is shown here may be incomplete.',
+    squadYouChat: 'No group chats are shown to you.',
+    squadNoAddr: 'Open Mission Control in your browser for more.',
     ago: { now: 'a moment ago', min: n => `${n} min ago`, hour: n => `${n} h ago`, day: n => `${n} d ago` }
   },
   nl: {
     title: 'Wacht op jou',
     themeLabel: 'Mission Control papier',
     themeNote: 'De look van de console: warm papier en inkt, licht en donker. Alleen kleuren en lettertypes.',
-    intro: 'Goedkeuringen en vragen die je agenten in de Mission Control-chat stelden en die nog openstaan.',
+    intro: 'Tickets waar je agenten op vastlopen, en goedkeuringen en vragen uit de Mission Control-chat, die nog openstaan.',
+    tix: plural('1 ticket wacht op jou', '{n} tickets wachten op jou'),
+    asks: plural('1 vraag', '{n} vragen'),
+    asked: t => `gevraagd ${t}`,
+    view: 'Openen',
+    tixError: 'Tickets konden nu niet worden gelezen. Het wordt opnieuw geprobeerd.',
+    tixPartial: 'Sommige tickets konden niet worden gelezen, dus er kan meer wachten.',
+    stuck: plural('1 vastzittende missie wacht op jou', '{n} vastzittende missies wachten op jou'),
+    ownerChat: 'Goedkeuringen uit de chat worden alleen aan de eigenaar getoond.',
+    ownerTix: 'Tickets worden alleen aan de eigenaar getoond.',
     count: plural('1 gesprek wacht op je antwoord', '{n} gesprekken wachten op je antwoord'),
     empty: 'Er wacht niets op jou.',
     hint: 'Beantwoord het in Mission Control: daar staan de goedkeuring en de beveiligingscontroles. Deze pagina laat alleen zien wat er wacht.',
@@ -67,16 +112,45 @@ const STRINGS = {
     error: 'Wat er wacht kon nu niet worden gelezen. Het wordt opnieuw geprobeerd.',
     unknown: 'Deze Hermes meldt niet wat er wacht.',
     stale: 'Niet alles kon nu worden gelezen, dus deze lijst kan verouderd zijn.',
-    owner: 'De lijst met wachtende gesprekken is alleen voor de eigenaar.',
+    owner: 'Wat er wacht wordt alleen aan de eigenaar getoond.',
     bar: n => (n === 1 ? '1 wacht' : `${n} wachten`),
     more: n => `+${n} niet getoond`,
+    squadTitle: 'Team',
+    squadIntro: 'Wie er in het team zit, wat ieder doet en de nieuwste groepschatberichten.',
+    squadLoading: 'Aan het kijken naar het team...',
+    squadError: 'Het team kon nu niet worden gelezen. Het wordt opnieuw geprobeerd.',
+    squadOwner: 'Het team wordt alleen aan de eigenaar getoond.',
+    squadEmpty: 'Er zitten nog geen agents in het team.',
+    squadCount: (n, a) => (a === null ? `${n} in het team` : `${n} in het team, ${a} aan het werk`),
+    sWork: 'Aan het werk',
+    sWait: 'Wacht op jou',
+    sNone: 'Geen run vastgelegd',
+    sUnknown: 'Status onbekend',
+    squadLatest: (room, when) => `Nieuwste berichten in ${[room, when].filter(Boolean).join(', ')}`,
+    squadNoRooms: 'Er is nog geen groepschat.',
+    squadNoMsgs: 'Nog geen berichten in die chat.',
+    squadPartial: 'De groepschat kon nu niet helemaal worden gelezen; dit kan verouderd zijn.',
+    squadBoards: 'Niet elk bord kon worden gelezen, dus wat elke agent doet is niet bekend.',
+    squadYou: 'Er worden geen agents of groepschats aan jou getoond.',
+    squadUnsure: 'Wie er kijkt kon niet worden gelezen, dus wat hier staat kan onvolledig zijn.',
+    squadYouChat: 'Er worden geen groepschats aan jou getoond.',
+    squadNoAddr: 'Open Mission Control in je browser voor meer.',
     ago: { now: 'zojuist', min: n => `${n} min geleden`, hour: n => `${n} u geleden`, day: n => `${n} d geleden` }
   },
   fr: {
     title: 'Attend votre réponse',
     themeLabel: 'Mission Control papier',
     themeNote: "L’apparence de la console : papier chaud et encre, clair et sombre. Couleurs et polices seulement.",
-    intro: "Approbations et questions que vos agents ont posées dans le chat de Mission Control et qui sont encore ouvertes.",
+    intro: "Tickets où vos agents sont bloqués, et approbations et questions du chat de Mission Control, encore ouverts.",
+    tix: plural('1 ticket attend votre réponse', '{n} tickets attendent votre réponse'),
+    asks: plural('1 question', '{n} questions'),
+    asked: t => `demandé ${t}`,
+    view: 'Ouvrir',
+    tixError: 'Impossible de lire les tickets pour le moment. Une nouvelle tentative suivra.',
+    tixPartial: "Certains tickets n’ont pas pu être lus ; d’autres attendent peut-être.",
+    stuck: plural('1 mission bloquée attend votre réponse', '{n} missions bloquées attendent votre réponse'),
+    ownerChat: 'Les approbations du chat sont réservées au propriétaire.',
+    ownerTix: 'Les tickets sont réservés au propriétaire.',
     count: plural('1 conversation attend votre réponse', '{n} conversations attendent votre réponse'),
     empty: 'Rien ne vous attend.',
     hint: "Répondez dans Mission Control : l’approbation et ses contrôles de sécurité s’y trouvent. Cette page montre seulement ce qui attend.",
@@ -89,9 +163,29 @@ const STRINGS = {
     error: 'Impossible de lire ce qui attend pour le moment. Une nouvelle tentative suivra.',
     unknown: "Cet Hermes n’indique pas ce qui attend.",
     stale: "Tout n’a pas pu être lu à l’instant ; cette liste est peut-être périmée.",
-    owner: 'La liste des conversations en attente est réservée au propriétaire.',
+    owner: 'Ce qui attend est réservé au propriétaire.',
     bar: n => `${n} en attente`,
     more: n => `+${n} de plus, non affichées`,
+    squadTitle: 'Équipe',
+    squadIntro: "Qui est dans l’équipe, ce que fait chacun et les derniers messages de la discussion de groupe.",
+    squadLoading: "Chargement de l’équipe...",
+    squadError: "Impossible de lire l’équipe pour le moment. Une nouvelle tentative suivra.",
+    squadOwner: "L’équipe est réservée au propriétaire.",
+    squadEmpty: "Aucun agent dans l’équipe pour l’instant.",
+    squadCount: (n, a) => (a === null ? `${n} dans l’équipe` : `${n} dans l’équipe, ${a} au travail`),
+    sWork: 'Au travail',
+    sWait: 'Attend votre réponse',
+    sNone: 'Aucune exécution enregistrée',
+    sUnknown: 'État inconnu',
+    squadLatest: (room, when) => `Derniers messages dans ${[room, when].filter(Boolean).join(', ')}`,
+    squadNoRooms: "Il n’y a pas encore de discussion de groupe.",
+    squadNoMsgs: 'Pas encore de messages dans cette discussion.',
+    squadPartial: "La discussion de groupe n’a pas pu être lue en entier à l’instant ; cela est peut-être périmé.",
+    squadBoards: "Certains tableaux n’ont pas pu être lus ; ce que fait chaque agent est inconnu.",
+    squadYou: "Aucun agent ni discussion de groupe ne vous est montré.",
+    squadUnsure: "Impossible de lire qui consulte la page ; ce qui est affiché est peut-être incomplet.",
+    squadYouChat: "Aucune discussion de groupe ne vous est montrée.",
+    squadNoAddr: "Ouvrez Mission Control dans votre navigateur.",
     ago: { now: "à l’instant", min: n => `il y a ${n} min`, hour: n => `il y a ${n} h`, day: n => `il y a ${n} j` }
   }
 }
@@ -130,7 +224,7 @@ const browserLang = () => langOf(typeof navigator === 'object' && navigator ? na
 let CTX = null
 
 const enc = encodeURIComponent
-// A hung request ends as a failed read (shown as "could not be read, will retry"), never as "Looking for what waits..." for ever.
+// A hung request ends as a failed read, never as "Looking..." for ever.
 const within = promise =>
   new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('timed out')), LIMIT)
@@ -140,17 +234,19 @@ const within = promise =>
       e => (clearTimeout(timer), reject(e))
     )
   })
-const get = path => within(CTX.rest(path, { method: 'GET' }))
+// ctx.rest takes no AbortSignal, only `timeoutMs`: that asks the app to give up; `within` is the backstop.
+const get = path => within(CTX.rest(path, { method: 'GET', timeoutMs: LIMIT }))
 const isObj = v => Boolean(v) && typeof v === 'object'
-const text = v => (typeof v === 'string' || typeof v === 'number' ? String(v) : '')
-// The REST door throws "<status>: <body>" with an integer `statusCode`; Electron wraps it as "Error invoking remote method ...: Error: 403: ...".
+// Bidi overrides in server text (a channel name anyone can set) are dropped.
+const text = v => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/[\u202A-\u202E\u2066-\u2069]/g, '') : '')
+// The REST door throws "<status>: <body>" with `statusCode`; Electron wraps it as "Error invoking remote method ...: Error: 403: ...".
 const statusOf = err => {
   const n = Number(isObj(err) && (err.statusCode || err.status))
 
   return n > 0 ? n : Number((/(?:^|Error:\s*)(?:HTTP\s*)?(\d{3})\b/.exec(String((isObj(err) && err.message) || err || '')) || [])[1]) || 0
 }
 
-// A person Hermes does not serve from this connection (another profile's runtime, one that is draining) is skipped, not a failed read.
+// A person Hermes does not serve from this connection is skipped, not a failed read.
 const notHere = err => /profile_mismatch|runtime_draining/.test(String((isObj(err) && err.message) || err || ''))
 
 // The console's address, only if it is a plain http(s) address with no user name or password in it.
@@ -167,9 +263,12 @@ const safeUrl = found => {
 // Hermes' times are seconds; a value in milliseconds is read as such.
 const secondsOf = n => (n > 1e11 ? n / 1000 : n)
 
+const urlOf = a => safeUrl(isObj(a) && typeof a.console_url === 'string' ? a.console_url : '')
+const addr = () => get('/ticket-notify/status').then(urlOf, () => null)
+
 const NOTHING = { rows: [], more: 0, url: null, owner: true, partial: false, unknown: false }
 
-// One person's waiting conversations, as {rows} (or {skip}, {partial}, {denied}). An unexpected answer shape is a failed read, never an empty one.
+// One person's waiting conversations. An unexpected answer shape is a failed read, never an empty one.
 async function one(person, known) {
   let live
 
@@ -213,7 +312,7 @@ async function one(person, known) {
   }
 }
 
-// One look: the people, then the owner probe (first, so a colleague is told so even when nothing waits), then per person what waits.
+// One look: the people, the owner probe (so a colleague is told so even when nothing waits), then per person what waits.
 async function look() {
   let people
 
@@ -292,23 +391,202 @@ async function look() {
 
   rows = rows.slice(0, MAX_ROWS)
 
-  let url = null
-
-  if (rows.length) {
-    try {
-      const status = await get('/ticket-notify/status')
-
-      url = safeUrl(isObj(status) && typeof status.console_url === 'string' ? status.console_url : '')
-    } catch (err) {
-      url = null
-    }
-  }
+  const url = rows.length ? await addr() : null
 
   return { rows, more, url, owner, partial, unknown: names.length > 0 && answered === 0 }
 }
 
-const useWaiting = () =>
-  useQuery({ queryKey: [ID, 'waiting'], queryFn: look, refetchInterval: EVERY, retry: 1 })
+const listOf = (list, cap) => {
+  const seen = new Set()
+  const all = list.filter(k => isObj(k) && typeof k.id === 'string' && k.id && k.complete !== true && !seen.has(k.id) && seen.add(k.id))
+  const now = Date.now() / 1000
+  const rows = all.slice(0, cap).map(k => ({
+    key: k.id,
+    who: text(k.profile).slice(0, MAX_LABEL),
+    title: text(k.title).slice(0, MAX_TITLE),
+    at: Number(k.waited_seconds) >= 0 && k.waited_seconds !== null ? now - Number(k.waited_seconds) : 0,
+    asks: isObj(k.counts) && Number.isInteger(k.counts.open) ? k.counts.open : 0
+  }))
+
+  return { total: all.length, rows, more: all.length - rows.length }
+}
+
+// GET /tickets (cut to what this person may see): the tickets and the stuck missions (`stalled`). A 403 is owner only; any other
+// failure or a non-list throws, never "no tickets".
+async function tix() {
+  let a
+
+  try {
+    a = await get('/tickets')
+  } catch (err) {
+    if (statusOf(err) === 403) return { owner: false, total: 0, rows: [], more: 0, stuck: listOf([], 0), url: null, partial: false }
+
+    throw err
+  }
+
+  if (!isObj(a) || !Array.isArray(a.tickets) || (a.stalled !== undefined && !Array.isArray(a.stalled))) throw new Error('the tickets are not a list')
+
+  const t = listOf(a.tickets, MAX_TIX)
+  const stuck = listOf(a.stalled || [], MAX_STUCK)
+
+  return { owner: true, ...t, stuck, url: t.rows.length || stuck.rows.length ? await addr() : null, partial: a.complete === false }
+}
+
+// The squad: /roster (reads every board: slow poll), /threads, /me and the console address together, then the newest chat's messages. 403 = owner
+// only, 401 drops what was shown, other failures throw; a bad roster is never "empty"; an unread chat sets `partial`, unread boards `boards`.
+async function squad(key) {
+  const settle = p => p.then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }))
+  // /me and the address are not waited for: a slow one updates the page on arrival.
+  const who = m => (m && m.status === 'fulfilled' && isObj(m.value) && typeof m.value.role === 'string' ? m.value.owner !== true && m.value.role !== 'admin' : null)
+  const link = a => (a && a.status === 'fulfilled' ? urlOf(a.value) : null)
+  let me = null
+  let ad = null
+  let done = false
+  const later = () => {
+    if (done && queryClient && queryClient.setQueryData) {
+      queryClient.setQueryData(key, old => (isObj(old) && old.owner && !old.signedOut ? { ...old, colleague: who(me), url: link(ad) } : old))
+    }
+  }
+
+  const [pr, pt, pm, pa] = [get('/roster'), get('/threads'), get('/me'), get('/ticket-notify/status')].map(settle)
+
+  pm.then(r => ((me = r), later()))
+  pa.then(r => ((ad = r), later()))
+
+  const [rs, th] = await Promise.all([pr, pt])
+
+  if (rs.status === 'rejected') {
+    const code = statusOf(rs.reason)
+
+    if (code === 403) return { owner: false }
+    if (code === 401) return { owner: true, signedOut: true }
+
+    throw rs.reason
+  }
+
+  const r = rs.value
+
+  if (!isObj(r) || !Array.isArray(r.profiles)) throw new Error('the roster is not a list')
+
+  const seen = new Set()
+  const all = r.profiles.filter(p => isObj(p) && typeof p.name === 'string' && p.name && !seen.has(p.name) && seen.add(p.name))
+  const live = p => (isObj(p.live) ? p.live : {})
+  // "No run recorded" only when the console read the boards.
+  const state = p => (/^(working|waiting)$/.test(live(p).status) ? live(p).status : live(p).available === true ? 'none' : 'unknown')
+  const people = all.slice(0, MAX_PEOPLE).map(p => ({
+    key: p.name,
+    who: (text(p.display_name) || p.name).slice(0, MAX_LABEL),
+    state: state(p),
+    title: text(isObj(live(p).task) && live(p).task.title).slice(0, MAX_TITLE)
+  }))
+  const boards = r.complete === false || all.some(p => state(p) === 'unknown')
+  let partial = false
+  let found = false
+  let room = null
+  let msgs = []
+
+  try {
+    if (th.status === 'rejected') throw th.reason
+
+    const v = th.value
+
+    // No gateway ever ran = no channel directory = no group chat yet. Matched on the server's English text (a code is wanted: HANDOFF).
+    if (!isObj(v) || !Array.isArray(v.groups) || (v.available === false && !/no channel directory/i.test(text(v.unavailable_reason)))) throw new Error('the group chats are not a list')
+
+    found = true
+    partial = [].concat(v.unreadable_directories || [], v.unreadable_session_stores || []).length > 0
+
+    const best = v.groups.filter(g => isObj(g) && typeof g.id === 'string' && g.id).sort((a, b) => (Number(b.last_activity_at) || 0) - (Number(a.last_activity_at) || 0))[0]
+
+    if (best) {
+      room = { label: text(best.label || best.id).slice(0, MAX_LABEL), at: secondsOf(Number(best.last_activity_at) || 0) }
+
+      const m = await get(`/rooms/messages?room=${enc(best.id)}`)
+
+      if (!isObj(m) || !Array.isArray(m.messages) || m.available === false) throw new Error('the messages are not a list')
+
+      // `m.partial` also means "capped" (80 turns, 12 sessions), no loss here: only an unreadable store is.
+      partial = partial || (Array.isArray(m.unreadable_profiles) && m.unreadable_profiles.length > 0)
+      // Every message carries the profile whose store held it: only an agent's own message is named after it.
+      msgs = m.messages.filter(x => isObj(x) && text(x.text)).slice(0, MAX_MSGS).map((x, i) => ({
+        key: `m${i}`,
+        who: (text(x.author) || (x.role === 'assistant' ? text(x.profile) : '')).slice(0, MAX_LABEL),
+        title: text(x.text).slice(0, MAX_TEXT),
+        at: secondsOf(Number(x.at) || 0)
+      }))
+    }
+  } catch (err) {
+    partial = true
+  }
+
+  await new Promise(r => setTimeout(r, 0)) // counts answers already in
+  done = true
+
+  return {
+    owner: true,
+    // true = not owner or admin; null = not read (yet): neutral wording.
+    colleague: who(me),
+    people,
+    more: Math.max(0, all.length - people.length),
+    active: boards ? null : all.filter(p => state(p) === 'working').length,
+    boards,
+    found,
+    room,
+    msgs,
+    partial,
+    url: link(ad)
+  }
+}
+
+// The agent and connection epoch are in the query key: a change of person never shows the last one's rows.
+const useScope = () =>
+  `${typeof useValue === 'function' && host.state && host.state.profile ? useValue(host.state.profile) : ''}/${typeof gatewayActivationEpoch === 'function' ? gatewayActivationEpoch() : 0}`
+
+// One timer for the heavy reads (tickets, squad), while any is mounted and the window is visible.
+let USERS = 0
+let STOP = null
+const every = (fn, ms) => {
+  if (CTX && CTX.setInterval) return CTX.setInterval(fn, ms)
+
+  const id = setInterval(fn, ms)
+
+  return () => clearInterval(id)
+}
+const poll = () => {
+  USERS += 1
+
+  if (!STOP) {
+    STOP = every(() => {
+      if (queryClient && !(typeof document === 'object' && document.visibilityState === 'hidden')) {
+        for (const k of ['tickets', 'squad']) queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' }, { cancelRefetch: false })
+      }
+    }, TIX_EVERY)
+  }
+
+  return () => {
+    USERS -= 1
+
+    if (USERS < 1 && STOP) STOP = void STOP()
+  }
+}
+
+const useWaiting = () => useQuery({ queryKey: [ID, 'waiting', useScope()], queryFn: look, refetchInterval: EVERY, retry: 1 })
+// The heavy route: fresh for a minute, no refetch on focus, no retry (the next tick is the retry), polled only by `poll`.
+const useTickets = () => {
+  const scope = useScope()
+
+  useEffect(poll, [])
+
+  return useQuery({ queryKey: [ID, 'tickets', scope], queryFn: tix, staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+}
+
+const useSquad = () => {
+  const key = [ID, 'squad', useScope()]
+
+  useEffect(poll, [])
+
+  return useQuery({ queryKey: key, queryFn: () => squad(key), staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+}
 
 const useLang = () => {
   const found = useQuery({
@@ -335,69 +613,175 @@ const line = { border: '1px solid var(--ui-stroke-secondary)', borderRadius: '0.
 // Long words and right-to-left names must wrap inside the card, never push the page sideways.
 const wrap = { overflowWrap: 'anywhere', minWidth: 0 }
 
-function Row({ row, t }) {
+function Row({ row, sub, go }) {
   return h(
     'li',
     { style: { ...line, padding: '0.75rem', listStyle: 'none', minWidth: 0 } },
-    h('div', { dir: 'auto', style: { ...wrap, fontWeight: 600 } }, row.who),
-    h('div', { dir: 'auto', style: wrap }, row.title || t.untitled),
-    h('div', { style: { ...muted, fontSize: '0.8125rem' } }, (row.began ? t.since : t.active)(ago(t, row.at)))
+    row.who ? h('div', { dir: 'auto', style: { ...wrap, fontWeight: 600 } }, row.who) : null,
+    h('div', { dir: 'auto', style: wrap }, row.title || sub.untitled),
+    sub.line ? h('div', { style: { ...muted, fontSize: '0.8125rem' } }, sub.line) : null,
+    go ? h('button', { type: 'button', style: { ...line, padding: '0.125rem 0.5rem', marginTop: '0.375rem', cursor: 'pointer' }, onClick: go }, sub.view) : null
   )
 }
+
+// The console opens a ticket at `?ticket=<id>`; built on the checked address only.
+const ticketLink = (base, id) => {
+  try {
+    const u = new URL(base)
+
+    u.searchParams.set('ticket', id)
+
+    return safeUrl(u.href)
+  } catch (err) {
+    return null
+  }
+}
+
+const bold = { fontWeight: 600, margin: 0 }
+// A warning is louder than a note, and sits above the lists it qualifies.
+const warn = { margin: 0, padding: '0.25rem 0 0.25rem 0.75rem', borderLeft: '3px solid var(--ui-text-secondary)' }
+// Only a page's first state (loading, failed, refused) is a `status` that is announced; later notes are not read out on every refresh.
+const noteIn = (body, t, role) => (k, style = muted) => body.push(h('p', { key: k, role, style }, t[k]))
+const openBtn = (url, t, none) =>
+  url
+    ? h('button', { key: 'open', type: 'button', style: { ...line, padding: '0.375rem 0.75rem', alignSelf: 'flex-start', cursor: 'pointer' }, onClick: () => CTX && CTX.os.openExternal(url) }, t.open)
+    : none ? h('p', { key: 'addr', style: { ...muted, margin: 0 } }, t[none]) : null
+const shell = (title, intro, body) =>
+  h(
+    'div',
+    { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '1.25rem' }) },
+    h('h1', { style: { fontSize: '1.125rem', fontWeight: 600, margin: 0 } }, title),
+    h('p', { style: { ...muted, margin: 0 } }, intro),
+    h('div', { style: flex('0.75rem') }, body)
+  )
+const flex = (gap, extra) => ({ display: 'flex', flexDirection: 'column', gap, minWidth: 0, ...extra })
+const ul = flex('0.5rem', { margin: 0, padding: 0 })
+
+const ok = x => Boolean(x && x.owner)
 
 function Page() {
   const t = useLang()
   const waiting = useWaiting()
+  const tickets = useTickets()
   const data = waiting.data
-  const rows = data ? data.rows : []
-  let body
-
-  // A failed read: the last known list stays, marked; "nothing waits" is never said then.
+  const tk = tickets.data
+  const rows = data && data.owner && !data.unknown ? data.rows : []
+  const tr = ok(tk) ? tk.rows : []
+  const sr = ok(tk) ? tk.stuck.rows : []
+  const nT = ok(tk) ? tk.total : 0
+  const nS = ok(tk) ? tk.stuck.total : 0
+  const body = []
   const stale = Boolean(waiting.isError || (data && data.partial))
+  const tStale = Boolean(tickets.isError || (tk && tk.partial))
+  const url = (data && data.url) || (tk && tk.url)
+  const note = noteIn(body, t, 'status')
+  const both = Boolean(data && !data.owner && tk && !tk.owner)
 
-  if (waiting.isError && !data) body = h('p', { style: muted }, t.error)
-  else if (!data) body = h('p', { style: muted }, t.loading)
-  else if (!data.owner) body = h('p', { style: muted }, t.owner)
-  else if (data.unknown) body = h('p', { style: muted }, t.unknown)
-  else if (!rows.length) body = h('p', { role: 'status', style: muted }, stale ? t.error : t.empty)
-  else {
-    body = h(
-      'div',
-      { style: { display: 'flex', flexDirection: 'column', gap: '0.75rem', minWidth: 0 } },
-      h('p', { role: 'status', style: { fontWeight: 600, margin: 0 } }, t.count(rows.length)),
-      h('p', { style: { ...muted, margin: 0 } }, t.hint),
-      data.url
-        ? h('button', {
-            type: 'button',
-            style: { ...line, padding: '0.375rem 0.75rem', alignSelf: 'flex-start', cursor: 'pointer' },
-            onClick: () => CTX && CTX.os.openExternal(data.url)
-          }, t.open)
-        : h('p', { style: { ...muted, margin: 0 } }, t.noAddress),
-      stale
-        ? h('p', { role: 'status', style: { margin: 0, padding: '0.25rem 0 0.25rem 0.75rem', borderLeft: '3px solid var(--ui-text-secondary)' } }, t.stale)
-        : null,
-      h('ul', { style: { display: 'flex', flexDirection: 'column', gap: '0.5rem', margin: 0, padding: 0 } },
-        rows.map(row => h(Row, { key: row.key, row, t }))),
-      data.more ? h('p', { style: muted }, t.more(data.more)) : null
+  // Every state says at least one sentence: loading, failed, refused, partial or all clear.
+  if (waiting.isError && !data) note('error')
+  else if (!data) note('loading')
+  else if (!data.owner) note(both ? 'owner' : 'ownerChat')
+  else if (data.unknown) note('unknown')
+  else if (!rows.length && stale) note('error')
+
+  if (tickets.isError && !tk) note('tixError')
+  else if (!tk) data && note('loading')
+  else if (!tk.owner) both || note('ownerTix')
+  else if (!nT && !nS && tStale) note(tickets.isError ? 'tixError' : 'tixPartial')
+
+  const count = []
+  const lists = []
+  const more = (k, n) => (n ? h('p', { key: k, style: muted }, t.more(n)) : null)
+  const group = (k, n, text, list, left) => {
+    count.push(h('p', { key: k + 'c', role: 'status', style: bold }, text(n)))
+    lists.push(
+      h('ul', { key: k + 'l', style: ul }, list.map(row => {
+        const link = url && ticketLink(url, row.key)
+
+        return h(Row, {
+          key: row.key,
+          row,
+          sub: { untitled: t.untitled, view: t.view, line: row.line || [row.at > 0 ? t.asked(ago(t, row.at)) : '', row.asks ? t.asks(row.asks) : ''].filter(Boolean).join(' · ') },
+          go: link && row.go !== false ? () => CTX && CTX.os.openExternal(link) : null
+        })
+      })),
+      more(k + 'm', left)
     )
   }
 
-  return h(
-    'div',
-    { style: { height: '100%', overflow: 'auto', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem', minWidth: 0 } },
-    h('h1', { style: { fontSize: '1.125rem', fontWeight: 600, margin: 0 } }, t.title),
-    h('p', { style: { ...muted, margin: 0 } }, t.intro),
-    body
-  )
+  if (tr.length) group('t', nT, t.tix, tr, tk.more)
+  if (sr.length) group('s', nS, t.stuck, sr, tk.stuck.more)
+
+  if (rows.length) {
+    group('c', rows.length, t.count, rows.map(r => ({ ...r, line: (r.began ? t.since : t.active)(ago(t, r.at)), go: false })), data.more)
+  }
+
+  if (count.length) {
+    body.push(
+      ...count,
+      h('p', { key: 'hint', style: { ...muted, margin: 0 } }, t.hint),
+      openBtn(url, t, 'noAddress'),
+      stale || tStale ? h('p', { key: 'stale', role: 'status', style: warn }, t.stale) : null,
+      ...lists
+    )
+  }
+
+  // "Nothing" only when chat, tickets and stuck missions were all read whole and are all empty.
+  if (data && data.owner && !data.unknown && !stale && ok(tk) && !tStale && !rows.length && !nT && !nS) note('empty')
+
+  return shell(t.title, t.intro, body)
+}
+
+function SquadPage() {
+  const t = useLang()
+  const q = useSquad()
+  const d = q.data
+  const body = []
+  const note = noteIn(body, t, 'status')
+  const calm = noteIn(body, t)
+  const list = (k, rows) => body.push(h('ul', { key: k, style: ul }, rows.map(row => h(Row, { key: row.key, row, sub: { untitled: '', line: row.sub } }))))
+
+  if ((q.isError && !d) || (d && d.signedOut)) note('squadError')
+  else if (!d) note('squadLoading')
+  else if (!d.owner) note('squadOwner')
+  else {
+    const word = { working: t.sWork, waiting: t.sWait, none: t.sNone, unknown: t.sUnknown }
+    const ago_ = at => (at > 0 ? ago(t, at) : '')
+    // Neither agents nor chats shown to them: said once.
+    const unsure = d.colleague === null
+    const hidden = d.colleague !== false && !d.people.length && !d.room && d.found
+
+    if (d.people.length) body.push(h('p', { key: 'n', style: bold }, t.squadCount(d.people.length + d.more, d.active)))
+    if (d.boards) calm('squadBoards', warn)
+    if (d.partial) calm('squadPartial', warn)
+    else if (q.isError) calm('stale', warn)
+
+    if (d.people.length) {
+      list('p', d.people.map(p => ({ ...p, title: p.title || word[p.state], sub: p.title ? word[p.state] : '' })))
+      if (d.more) body.push(h('p', { key: 'm', style: muted }, t.more(d.more)))
+    } else calm(unsure ? 'squadUnsure' : hidden ? 'squadYou' : 'squadEmpty')
+
+    if (d.room) {
+      body.push(h('p', { key: 'r', dir: 'auto', style: { ...bold, ...wrap } }, t.squadLatest(d.room.label, ago_(d.room.at))))
+      if (d.msgs.length) list('g', d.msgs.map(m => ({ ...m, sub: ago_(m.at) })))
+      else if (!d.partial) calm('squadNoMsgs')
+    } else if (d.found && !hidden) calm(unsure ? 'squadUnsure' : d.colleague ? 'squadYouChat' : 'squadNoRooms')
+
+    body.push(openBtn(d.url, t, d.colleague === false ? 'squadNoAddr' : ''))
+  }
+
+  return shell(t.squadTitle, t.squadIntro, body)
 }
 
 function Bar() {
   const t = useLang()
   const waiting = useWaiting()
+  const tickets = useTickets()
   const data = waiting.data
-  const shown = data && data.owner && !data.unknown ? data.rows.length : 0
-  // The same list the page shows (stale or not); a capped list says "200+", never a count that is too low.
-  const n = data && data.more ? `${shown}+` : shown
+  const tk = tickets.data
+  const shown = (data && data.owner && !data.unknown ? data.rows.length : 0) + (ok(tk) ? tk.total + tk.stuck.total : 0)
+  // The same lists the page shows (stale or not); a capped or unread part says "200+", never a count that is too low.
+  const n = (data && data.more) || tickets.isError || (tk && tk.partial) ? `${shown}+` : shown
 
   return shown
     ? h('button', {
@@ -408,6 +792,41 @@ function Bar() {
     : null
 }
 
+// Home's nav id goes first here later (the portal menu still pins Chats and Agents above everything).
+const HOME_FIRST = []
+// Our own hand drawn line icons (24 grid): our two rows and the menu's fold button.
+const GLYPHS = {
+  waiting: 'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 19.5a2 2 0 0 0 4 0',
+  squad: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M3 19c0-3 2.7-5 6-5s6 2 6 5M16 11a2.5 2.5 0 1 0 0-5M17 14c2.5.3 4 2 4 5',
+  fold: 'M4 5h16v14H4zM9 5v14'
+}
+const glyph = d =>
+  `url("data:image/svg+xml,${enc(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'><path d='${d}'/></svg>`)}")`
+
+const cssText = v => v.replace(/["\\]|[\0-\x1f]/g, c => (c < ' ' ? `\\${c.charCodeAt(0).toString(16)} ` : `\\${c}`))
+
+// Our look as one <style> text, only while our theme is chosen (every selector starts with `T`); rows are matched by label, nothing watches the
+// page. The wordmark keeps its place (it pushes Search right); the fold wing is swapped in its own box (the app masks by luminance and rotates it).
+const paperCss = rows => {
+  // Our theme exactly or its accent retints, not a sibling install's.
+  const id = cssText(ID)
+  const T = `:root[data-shell='portal']:is([data-hermes-theme="${id}"],[data-hermes-theme^="${id}-accent-"])`
+  const keys = Object.keys(rows)
+  const icon = keys.map(k => `${T} button.portal-nav-row[aria-label="${cssText(rows[k])}"] .portal-nav-row-icon`)
+  const fold = glyph(GLYPHS.fold)
+  const rules = [
+    `${T} .portal-nav-brand{visibility:hidden}`,
+    `${T} .portal-nav-wing-glyph{-webkit-mask-image:${fold}!important;mask-image:${fold}!important;mask-mode:alpha;mask-size:contain;mask-position:center;width:1rem;height:1rem;transform:translate(-50%,-50%)}`,
+    `${icon.join(',')}{position:relative}`,
+    `${icon.map(s => s + ">:not([data-slot='rail-alert'])").join(',')}{visibility:hidden}`,
+    `${icon.map(s => s + '::before').join(',')}{content:'';position:absolute;inset:0;background:currentColor;mask:center/contain no-repeat;-webkit-mask:center/contain no-repeat}`
+  ]
+
+  keys.forEach((k, i) => rules.push(`${icon[i]}::before{-webkit-mask-image:${glyph(GLYPHS[k])};mask-image:${glyph(GLYPHS[k])}}`))
+
+  return rules.join('\n')
+}
+
 export default {
   id: ID,
   name: `Mission Control${SUFFIX}`,
@@ -415,6 +834,11 @@ export default {
     CTX = ctx
     ctx.onDispose(() => {
       if (CTX === ctx) CTX = null
+
+      // The cached rows go with the plugin.
+      if (queryClient) queryClient.removeQueries({ queryKey: [ID] })
+      STOP = null
+      USERS = 0
     })
 
     // Each registration on its own: an app lacking one door still gets the others.
@@ -429,6 +853,8 @@ export default {
     if (typeof useQuery === 'function' && ROUTES_AREA) {
       attempt(() => ctx.register({ id: 'page', area: ROUTES_AREA, title: STRINGS[browserLang()].title + SUFFIX, data: { path: PATH }, render: () => h(Page, null) }))
 
+      attempt(() => ctx.register({ id: 'squad-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: SQUAD_PATH }, render: () => h(SquadPage, null) }))
+
       if (STATUSBAR_AREAS && STATUSBAR_AREAS.right) {
         attempt(() => ctx.register({ id: 'waiting', area: STATUSBAR_AREAS.right, order: 120, render: () => h(Bar, null) }))
       }
@@ -436,11 +862,73 @@ export default {
 
     // Label and theme name are plain data: written at load, again once the console's language is read.
     let drop = null
+    let dropSquad = null
     let dropTheme = null
+    let style = null
+
+    try {
+      if (typeof document === 'object' && document && document.head && typeof document.createElement === 'function') {
+        style = document.createElement('style')
+        style.id = `${ID}-paper`
+        document.head.appendChild(style)
+      }
+    } catch (err) {
+      style = null
+    }
+
+    ctx.onDispose(() => {
+      try {
+        if (style && style.parentNode) style.parentNode.removeChild(style)
+      } catch (err) {
+        // already gone
+      }
+
+      style = null
+    })
+
+    // Our rows first, never hiding one; the high `order` lets a later sidebar manager's order win.
+    // Portal menu only (classic would put our rows above "New session"); the shell can change at run time, so that one attribute is watched.
+    let dropOrder = null
+    let watch = null
+    const root = typeof document === 'object' && document ? document.documentElement : null
+    const place = () => {
+      if (SIDEBAR_NAV_PREFS_AREA && root && root.dataset && root.dataset.shell === 'portal') {
+        if (!dropOrder) dropOrder = attempt(() => ctx.register({ id: 'order', area: SIDEBAR_NAV_PREFS_AREA, order: 1000, data: { order: [...HOME_FIRST, `${ID}:nav`, `${ID}:squad-nav`] } }))
+      } else if (dropOrder) {
+        dropOrder()
+        dropOrder = null
+      }
+    }
+
+    place()
+
+    try {
+      if (root && typeof MutationObserver === 'function') {
+        watch = new MutationObserver(place)
+        watch.observe(root, { attributes: true, attributeFilter: ['data-shell'] })
+      }
+    } catch (err) {
+      watch = null
+    }
+
+    ctx.onDispose(() => {
+      if (watch) watch.disconnect()
+      if (dropOrder) dropOrder()
+
+      watch = dropOrder = null
+    })
+
     const row = lang => {
       if (drop) drop()
+      if (dropSquad) dropSquad()
       if (dropTheme) dropTheme()
-      drop = dropTheme = null
+      drop = dropSquad = dropTheme = null
+
+      try {
+        if (style) style.textContent = paperCss({ waiting: STRINGS[lang].title + SUFFIX, squad: STRINGS[lang].squadTitle + SUFFIX })
+      } catch (err) {
+        // the look is optional
+      }
 
       if (THEMES_AREA) {
         dropTheme = attempt(() => ctx.register({
@@ -452,6 +940,7 @@ export default {
 
       if (SIDEBAR_NAV_AREA && typeof useQuery === 'function') {
         drop = attempt(() => ctx.register({ id: 'nav', area: SIDEBAR_NAV_AREA, data: { path: PATH, label: STRINGS[lang].title + SUFFIX, codicon: 'bell' } }))
+        dropSquad = attempt(() => ctx.register({ id: 'squad-nav', area: SIDEBAR_NAV_AREA, data: { path: SQUAD_PATH, label: STRINGS[lang].squadTitle + SUFFIX, codicon: 'organization' } }))
       }
     }
     const first = browserLang()

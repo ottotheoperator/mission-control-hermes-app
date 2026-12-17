@@ -1,6 +1,6 @@
 manifest_version: 2
 name: mission-control
-version: "1.0.0"
+version: 1.0.0
 description: >-
   The Hermes app half of the Mission Control operator console: a read-only "Waiting for you" page, a count in the
   status bar, and an optional "Mission Control paper" theme. It needs the Mission Control plugin installed on the
