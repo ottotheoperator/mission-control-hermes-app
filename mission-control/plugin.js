@@ -1,3 +1,4 @@
+// page-version: 1.2.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's first native page in the Hermes app: "Waiting for you".
 //
 // READ ONLY, on purpose. It lists the tickets that wait on you (M558) and the agents that have an approval or a question open in a
@@ -29,6 +30,7 @@ const MAX_MSGS = 5
 const MAX_TEXT = 240
 const MAX_TITLE = 200
 const MAX_LABEL = 100
+const MAX_BODY = 300
 const CHUNK = 4
 const LIMIT = 15000
 
@@ -64,6 +66,15 @@ const STRINGS = {
     owner: 'What is waiting is only shown to the owner.',
     bar: n => `${n} waiting`,
     more: n => `+${n} more not shown`,
+    moreT: n => `and ${n} more: open Mission Control`,
+    wait: d => `waiting ${d}`,
+    u: { d: 'd', h: 'h', m: 'm' },
+    high: 'HIGH',
+    rec: 'recommended',
+    needDec: 'Needs your decision',
+    heads: {},
+    moreA: n => `+${n} more on this ticket`,
+    kinds: { decision: 'Decision', approval: 'Approval', fact: 'Fact to fill in', access: 'Access to grant', action: 'Action for you', question: 'Question' },
     squadTitle: 'Your squad',
     squadIntro: 'Who is in the squad, what each one does, and the newest group chat messages.',
     squadLoading: 'Looking at the squad...',
@@ -115,6 +126,15 @@ const STRINGS = {
     owner: 'Wat er wacht wordt alleen aan de eigenaar getoond.',
     bar: n => (n === 1 ? '1 wacht' : `${n} wachten`),
     more: n => `+${n} niet getoond`,
+    moreT: n => `en nog ${n}: open Mission Control`,
+    wait: d => `wacht ${d}`,
+    u: { d: 'd', h: 'u', m: 'm' },
+    high: 'HOOG',
+    rec: 'aanbevolen',
+    needDec: 'Heeft jouw beslissing nodig',
+    heads: { 'Needs your input': 'Heeft jouw input nodig', 'Needs a capability it does not have': 'Heeft een mogelijkheid nodig die het niet heeft', 'Blocked by a transient failure': 'Geblokkeerd door een tijdelijke storing' },
+    moreA: n => `+${n} meer op dit ticket`,
+    kinds: { decision: 'Beslissing', approval: 'Goedkeuring', fact: 'Feit in te vullen', access: 'Toegang te geven', action: 'Actie voor jou', question: 'Vraag' },
     squadTitle: 'Team',
     squadIntro: 'Wie er in het team zit, wat ieder doet en de nieuwste groepschatberichten.',
     squadLoading: 'Aan het kijken naar het team...',
@@ -166,6 +186,15 @@ const STRINGS = {
     owner: 'Ce qui attend est réservé au propriétaire.',
     bar: n => `${n} en attente`,
     more: n => `+${n} de plus, non affichées`,
+    moreT: n => `et ${n} de plus : ouvrez Mission Control`,
+    wait: d => `attend depuis ${d}`,
+    u: { d: 'j', h: 'h', m: 'min' },
+    high: 'ÉLEVÉE',
+    rec: 'recommandé',
+    needDec: 'Attend votre décision',
+    heads: { 'Needs your input': 'Attend votre saisie', 'Needs a capability it does not have': 'Il lui faut une capacité qu’il n’a pas', 'Blocked by a transient failure': 'Bloqué par une panne passagère' },
+    moreA: n => `+${n} de plus sur ce ticket`,
+    kinds: { decision: 'Décision', approval: 'Approbation', fact: 'Fait à renseigner', access: 'Accès à accorder', action: 'Action pour vous', question: 'Question' },
     squadTitle: 'Équipe',
     squadIntro: "Qui est dans l’équipe, ce que fait chacun et les derniers messages de la discussion de groupe.",
     squadLoading: "Chargement de l’équipe...",
@@ -396,7 +425,92 @@ async function look() {
   return { rows, more, url, owner, partial, unknown: names.length > 0 && answered === 0 }
 }
 
-const listOf = (list, cap) => {
+// What a ticket's card shows, from fields GET /tickets already has: its first open ask (the server's own `what`, `type`, `reason`).
+const cut = (s, n) => {
+  const a = Array.from(s)
+  return a.length > n ? a.slice(0, n).join('').trimEnd() + '…' : s
+}
+// Plain text from a markdown reason: only list, heading and quote leaders, **bold** and `code` marks go; a real "-5%" or "2*3" stays.
+const plain = s => s.replace(/^[ \t]*(?:[-*+]|#{1,6}|>)[ \t]+/gm, '').replace(/\*\*(.+?)\*\*|`([^`\n]*)`/g, '$1$2')
+// The console's own rule for lettered decisions in a one-line reason ("Which? A deck - A1 x (recommended), or A2 y. B timing - B1 ..., or B2 ..."),
+// ported as it is (tickets.js reasonDecisions): at least two decisions, a head each, codes 1, 2, ... in order. Anything less is plain text.
+const END = /([.!?])(["'”’)\]]*)\s+(?=["'“‘(\[]?[A-Z])/g
+const NOT_END = /(?:^|[\s(])(?:e\.g|i\.e|cf|vs|approx|incl|Mr|Mrs|Ms|Dr|[A-Z])$/
+const HEAD = /(^|[.:;!?)"'”’]\s+)([A-Z]) ([A-Za-z][^/\\:;.!?()[\]{}<>`|*#=\n]{0,78}?) [-–—] (?=\2[1-9][\s:,])/g
+const sentenceEnds = s => {
+  const ends = []
+  let from = 0
+  for (const m of s.matchAll(END)) {
+    if (m[1] === '.' && NOT_END.test(s.slice(from, m.index))) continue
+    const end = m.index + m[1].length + m[2].length
+    if (s.slice(from, end).trim()) ends.push(end)
+    from = m.index + m[0].length
+  }
+  if (s.slice(from).trim()) ends.push(s.length)
+  return ends
+}
+const optionsOf = (L, body) => {
+  const marks = [...body.matchAll(new RegExp('(^|,\\s+or\\s+|,\\s+|;\\s+|\\s+or\\s+|\\s+[·•|]\\s+)' + L + '([1-9])(?=[\\s:,])', 'g'))]
+  if (marks.length < 2 || marks[0].index !== 0) return null
+  const list = []
+  for (let i = 0; i < marks.length; i++) {
+    const m = marks[i]
+    const w = body.slice(m.index + m[0].length, i + 1 < marks.length ? marks[i + 1].index : body.length).replace(/^[\s:,]+|[\s,;·•|]+$/g, '')
+    if (Number(m[2]) !== i + 1 || w.length < 2) return null
+    list.push({ code: L + m[2], w: w.replace(/\s+/g, ' ') })
+  }
+  return list
+}
+// An option's words as the console draws them (choiceParts): no ** or ` marks and, on the one recommended option, the word cut out and its aside kept.
+const words = (w, mark) => {
+  w = w.replace(/\*\*|`/g, '')
+
+  return (mark ? w.replace(/\s*\(recommended\)/gi, '').replace(/\(recommended\b[\s;,:–—-]*/gi, '(').replace(/\(\)/g, '').replace(/^recommended\b[\s,:;-]*/i, '') : w).replace(/\s+/g, ' ').trim()
+}
+const decide = said => {
+  if (said.includes('\n')) return null
+  const heads = [...said.matchAll(HEAD)].map(m => ({ letter: m[2], label: m[3].trim(), before: m.index + m[1].replace(/\s+$/, '').length, from: m.index + m[0].length }))
+  if (heads.length < 2 || heads.some((x, i) => x.letter !== String.fromCharCode(65 + i))) return null
+  const groups = []
+  let after = ''
+  for (let i = 0; i < heads.length; i++) {
+    const last = i === heads.length - 1
+    let body = said.slice(heads[i].from, last ? said.length : heads[i + 1].before)
+    const ends = sentenceEnds(body)
+    if (!ends.length || (!last && ends.length !== 1)) return null
+    if (last) {
+      after = body.slice(ends[0]).trim()
+      body = body.slice(0, ends[0])
+    }
+    const list = optionsOf(heads[i].letter, body.trim())
+    if (!list) return null
+    // The console's own test of "recommended"; with more than one marked in a decision, none is (the agent has not said which).
+    const rec = list.map(o => /^\(?recommended\b|\(recommended\b/i.test(o.w))
+    const one = rec.filter(Boolean).length === 1
+    groups.push({ head: `${heads[i].letter} ${heads[i].label}`, opts: list.slice(0, 12).map((o, n) => ({ code: o.code, rec: one && rec[n], text: cut(words(o.w, one && rec[n]), 120) })) })
+  }
+  return { before: said.slice(0, heads[0].before).trim(), groups, after }
+}
+const cardOf = k => {
+  const open = (Array.isArray(k.asks) ? k.asks : []).filter(x => isObj(x) && x.state === 'open')
+  const a = open[0]
+  const q = Boolean(a && a.filed_as_question)
+  const raw = a ? text(a.reason).replace(/\r\n?/g, '\n').trim() : ''
+  // The console reads a staged proposal's and a question card's words as no list; so does this.
+  const d = a && !q && a.source !== 'proposal' ? decide(raw) : null
+  return {
+    high: k.priority === 'high',
+    board: isObj(k.board) && typeof k.board.slug === 'string' ? k.board.slug : '',
+    kind: !a ? '' : d ? 'decision' : q ? 'question' : text(a.type),
+    // The question chip says it; the console's heading for one is only "filed this card as a question".
+    what: d ? 'decision' : a && !q ? text(a.what).slice(0, MAX_LABEL) : '',
+    said: cut(plain(d ? [d.before, d.after].filter(Boolean).join('\n') : raw).split('\n').map(x => x.trim()).filter(Boolean).slice(0, 4).join('\n'), MAX_BODY),
+    groups: d ? d.groups : [],
+    extra: Math.max(0, open.length - 1)
+  }
+}
+
+const listOf = (list, cap, rich) => {
   const seen = new Set()
   const all = list.filter(k => isObj(k) && typeof k.id === 'string' && k.id && k.complete !== true && !seen.has(k.id) && seen.add(k.id))
   const now = Date.now() / 1000
@@ -404,8 +518,9 @@ const listOf = (list, cap) => {
     key: k.id,
     who: text(k.profile).slice(0, MAX_LABEL),
     title: text(k.title).slice(0, MAX_TITLE),
-    at: Number(k.waited_seconds) >= 0 && k.waited_seconds !== null ? now - Number(k.waited_seconds) : 0,
-    asks: isObj(k.counts) && Number.isInteger(k.counts.open) ? k.counts.open : 0
+    at: typeof k.waited_seconds === 'number' && k.waited_seconds >= 0 && Number.isFinite(k.waited_seconds) ? now - k.waited_seconds : 0,
+    asks: isObj(k.counts) && Number.isInteger(k.counts.open) ? k.counts.open : 0,
+    card: rich ? cardOf(k) : null
   }))
 
   return { total: all.length, rows, more: all.length - rows.length }
@@ -413,7 +528,7 @@ const listOf = (list, cap) => {
 
 // GET /tickets (cut to what this person may see): the tickets and the stuck missions (`stalled`). A 403 is owner only; any other
 // failure or a non-list throws, never "no tickets".
-async function tix() {
+async function tix(key) {
   let a
 
   try {
@@ -426,10 +541,27 @@ async function tix() {
 
   if (!isObj(a) || !Array.isArray(a.tickets) || (a.stalled !== undefined && !Array.isArray(a.stalled))) throw new Error('the tickets are not a list')
 
-  const t = listOf(a.tickets, MAX_TIX)
+  const t = listOf(a.tickets, MAX_TIX, true)
   const stuck = listOf(a.stalled || [], MAX_STUCK)
 
-  return { owner: true, ...t, stuck, url: t.rows.length || stuck.rows.length ? await addr() : null, partial: a.complete === false }
+  const url = t.rows.length || stuck.rows.length ? await addr() : null
+  const projects = new Map()
+
+  // The project each board belongs to: one read for every card, never one per ticket. The cards are drawn at once; the names are added to this
+  // answer when the boards arrive (however late), only while a page is still mounted and only if this answer is still the one shown.
+  if (t.rows.length) {
+    get('/kanban/boards').catch(() => null).then(boards => {
+      const found = new Map()
+
+      for (const b of isObj(boards) && Array.isArray(boards.boards) ? boards.boards : []) {
+        if (isObj(b) && typeof b.slug === 'string' && isObj(b.project) && text(b.project.name)) found.set(b.slug, text(b.project.name).slice(0, MAX_LABEL))
+      }
+
+      if (found.size && USERS > 0 && key && queryClient && queryClient.setQueryData) queryClient.setQueryData(key, old => (isObj(old) && old.rows === t.rows ? { ...old, projects: found } : old))
+    })
+  }
+
+  return { owner: true, ...t, stuck, projects, url, partial: a.complete === false }
 }
 
 // The squad: /roster (reads every board: slow poll), /threads, /me and the console address together, then the newest chat's messages. 403 = owner
@@ -577,7 +709,7 @@ const useTickets = () => {
 
   useEffect(poll, [])
 
-  return useQuery({ queryKey: [ID, 'tickets', scope], queryFn: tix, staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+  return useQuery({ queryKey: [ID, 'tickets', scope], queryFn: () => tix([ID, 'tickets', scope]), staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
 }
 
 const useSquad = () => {
@@ -621,6 +753,49 @@ function Row({ row, sub, go }) {
     h('div', { dir: 'auto', style: wrap }, row.title || sub.untitled),
     sub.line ? h('div', { style: { ...muted, fontSize: '0.8125rem' } }, sub.line) : null,
     go ? h('button', { type: 'button', style: { ...line, padding: '0.125rem 0.5rem', marginTop: '0.375rem', cursor: 'pointer' }, onClick: go }, sub.view) : null
+  )
+}
+
+// "11h 26m": days and hours, hours and minutes, or minutes; under a minute is "<1m".
+const dur = (t, sec) => {
+  const m = Math.floor(sec / 60)
+  const u = t.u
+
+  return m >= 1440 ? `${Math.floor(m / 1440)}${u.d} ${Math.floor((m % 1440) / 60)}${u.h}` : m >= 60 ? `${Math.floor(m / 60)}${u.h} ${m % 60}${u.m}` : m ? `${m}${u.m}` : `<1${u.m}`
+}
+const chip = { ...line, borderRadius: '999px', padding: '0 0.5rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }
+
+// A ticket as the console's My Tickets draws it, read only: who, the name, HIGH, the project, how long, the kind and heading, the ask's
+// first lines and a decision's options (the recommended one marked). Answering needs the passkey, so the one button hands over to the browser.
+function Card({ row, t, project, go }) {
+  const c = row.card
+  const own = (o, k) => Object.hasOwn(o, k) && o[k]
+  const kind = own(t.kinds, c.kind)
+  const head = c.what === 'decision' ? t.needDec : own(t.heads, c.what) || c.what
+
+  return h(
+    'li',
+    { style: { ...line, ...flex('0.375rem'), padding: '0.75rem', listStyle: 'none' } },
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', minWidth: 0 } },
+      row.who ? h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600 } }, row.who) : null,
+      c.high ? h('span', { style: { ...chip, fontWeight: 600, borderColor: 'var(--ui-text-secondary)' } }, t.high) : null,
+      project ? h('span', { dir: 'auto', style: { ...chip, ...muted, whiteSpace: 'normal' } }, project) : null),
+    h('div', { dir: 'auto', style: { ...wrap, fontWeight: 600 } }, row.title || t.untitled),
+    h('div', { style: { ...muted, fontSize: '0.8125rem' } }, [row.at > 0 ? t.wait(dur(t, Math.max(0, Date.now() / 1000 - row.at))) : '', row.asks ? t.asks(row.asks) : ''].filter(Boolean).join(' · ')),
+    kind || head
+      ? h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', minWidth: 0 } },
+          kind ? h('span', { style: chip }, kind) : null,
+          head ? h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600 } }, head) : null)
+      : null,
+    c.said ? h('div', { dir: 'auto', style: { ...wrap, whiteSpace: 'pre-line' } }, c.said) : null,
+    c.groups.map(g =>
+      h('div', { key: g.head, style: flex('0.25rem') },
+        h('div', { dir: 'auto', style: { ...wrap, ...muted, fontWeight: 600 } }, g.head),
+        h('ul', { style: flex('0.25rem', { margin: 0, padding: 0 }) }, g.opts.map(o =>
+          h('li', { key: o.code, dir: 'auto', style: { ...wrap, listStyle: 'none', fontWeight: o.rec ? 600 : 400 } },
+            h('span', { style: { fontWeight: 600 } }, o.code + ' '), o.text, o.rec ? h('span', { style: { ...chip, marginInlineStart: '0.5rem', textTransform: 'uppercase', fontSize: '0.6875rem' } }, t.rec) : null))))),
+    c.extra ? h('div', { style: { ...muted, fontSize: '0.8125rem' } }, t.moreA(c.extra)) : null,
+    go ? h('button', { type: 'button', style: { ...line, padding: '0.125rem 0.5rem', alignSelf: 'flex-start', cursor: 'pointer' }, onClick: go }, t.view) : null
   )
 }
 
@@ -691,12 +866,14 @@ function Page() {
 
   const count = []
   const lists = []
-  const more = (k, n) => (n ? h('p', { key: k, style: muted }, t.more(n)) : null)
+  const more = (k, n) => (n ? h('p', { key: k, style: muted }, (k === 'tm' ? t.moreT : t.more)(n)) : null)
   const group = (k, n, text, list, left) => {
     count.push(h('p', { key: k + 'c', role: 'status', style: bold }, text(n)))
     lists.push(
       h('ul', { key: k + 'l', style: ul }, list.map(row => {
         const link = url && ticketLink(url, row.key)
+
+        if (row.card) return h(Card, { key: row.key, row, t, project: tk.projects && tk.projects.get(row.card.board), go: link ? () => CTX && CTX.os.openExternal(link) : null })
 
         return h(Row, {
           key: row.key,
@@ -816,6 +993,8 @@ const paperCss = rows => {
   const fold = glyph(GLYPHS.fold)
   const rules = [
     `${T} .portal-nav-brand{visibility:hidden}`,
+    `${T} .portal-nav-wing-badge{background-color:transparent;color:var(--portal-nav-ink)}`,
+    `${T} button.portal-nav-wing-badge:hover{background-color:var(--portal-nav-fill-hover);color:var(--portal-nav-ink-active)}`,
     `${T} .portal-nav-wing-glyph{-webkit-mask-image:${fold}!important;mask-image:${fold}!important;mask-mode:alpha;mask-size:contain;mask-position:center;width:1rem;height:1rem;transform:translate(-50%,-50%)}`,
     `${icon.join(',')}{position:relative}`,
     `${icon.map(s => s + ">:not([data-slot='rail-alert'])").join(',')}{visibility:hidden}`,
