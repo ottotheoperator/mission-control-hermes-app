@@ -1,4 +1,4 @@
-// page-version: 1.2.0 (raise with every change, or the app offers no update)
+// page-version: 1.4.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's first native page in the Hermes app: "Waiting for you".
 //
 // READ ONLY, on purpose. It lists the tickets that wait on you (M558) and the agents that have an approval or a question open in a
@@ -18,6 +18,7 @@ const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, 
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
+const HOME_PATH = `/${ID}-home`
 const SUFFIX = TAG ? ` (${TAG})` : ''
 const EVERY = 30000
 // GET /tickets reads every board, so it is asked less often than the chat part.
@@ -73,6 +74,8 @@ const STRINGS = {
     rec: 'recommended',
     needDec: 'Needs your decision',
     heads: {},
+    awaiting: n => `${n} awaiting you`,
+    answer: 'Open in Mission Control to answer',
     moreA: n => `+${n} more on this ticket`,
     kinds: { decision: 'Decision', approval: 'Approval', fact: 'Fact to fill in', access: 'Access to grant', action: 'Action for you', question: 'Question' },
     squadTitle: 'Your squad',
@@ -95,6 +98,19 @@ const STRINGS = {
     squadUnsure: 'Who is looking could not be read, so what is shown here may be incomplete.',
     squadYouChat: 'No group chats are shown to you.',
     squadNoAddr: 'Open Mission Control in your browser for more.',
+    homeTitle: 'Home',
+    homeIntro: 'A calm look at what needs you, your squad and the latest brief.',
+    homeSee: 'The Waiting for you page in the menu lists them.',
+    homeAsk: plural('1 agent shows as waiting on you', '{n} agents show as waiting on you'),
+    homeNone: 'No tickets or stuck missions are waiting on you.',
+    homeBrief: (w, old) => `Latest brief, ${w ? w + (old ? ': not today\'s' : '') : 'time not recorded'}`,
+    homeSays: 'The brief says:',
+    homeNoBrief: 'No brief yet.',
+    homeBriefErr: 'The brief could not be read right now.',
+    homeUnknown: 'Whether dispatch is paused is not known.',
+    homeLoading: 'Looking at what needs you...',
+    homeStatus: { on_track: 'On track', needs_attention: 'Needs attention', at_risk: 'At risk' },
+    homePaused: 'Dispatch is paused: no new work is handed out.',
     ago: { now: 'a moment ago', min: n => `${n} min ago`, hour: n => `${n} h ago`, day: n => `${n} d ago` }
   },
   nl: {
@@ -133,6 +149,8 @@ const STRINGS = {
     rec: 'aanbevolen',
     needDec: 'Heeft jouw beslissing nodig',
     heads: { 'Needs your input': 'Heeft jouw input nodig', 'Needs a capability it does not have': 'Heeft een mogelijkheid nodig die het niet heeft', 'Blocked by a transient failure': 'Geblokkeerd door een tijdelijke storing' },
+    awaiting: n => `${n} wacht op jou`,
+    answer: 'Open in Mission Control om te antwoorden',
     moreA: n => `+${n} meer op dit ticket`,
     kinds: { decision: 'Beslissing', approval: 'Goedkeuring', fact: 'Feit in te vullen', access: 'Toegang te geven', action: 'Actie voor jou', question: 'Vraag' },
     squadTitle: 'Team',
@@ -155,6 +173,19 @@ const STRINGS = {
     squadUnsure: 'Wie er kijkt kon niet worden gelezen, dus wat hier staat kan onvolledig zijn.',
     squadYouChat: 'Er worden geen groepschats aan jou getoond.',
     squadNoAddr: 'Open Mission Control in je browser voor meer.',
+    homeTitle: 'Home',
+    homeIntro: 'Een rustige blik op wat jou nodig heeft, je team en het laatste overzicht.',
+    homeSee: 'De pagina Wacht op jou in het menu toont ze.',
+    homeAsk: plural('1 agent staat als wachtend op jou', '{n} agents staan als wachtend op jou'),
+    homeNone: 'Er wachten geen tickets of vastzittende missies op jou.',
+    homeBrief: (w, old) => `Laatste overzicht, ${w ? w + (old ? ': niet van vandaag' : '') : 'tijd niet vastgelegd'}`,
+    homeSays: 'Het overzicht zegt:',
+    homeNoBrief: 'Nog geen overzicht.',
+    homeBriefErr: 'Het overzicht kon nu niet worden gelezen.',
+    homeUnknown: 'Of het verzenden is gepauzeerd is niet bekend.',
+    homeLoading: 'Aan het kijken wat jou nodig heeft...',
+    homeStatus: { on_track: 'Op koers', needs_attention: 'Vraagt aandacht', at_risk: 'In gevaar' },
+    homePaused: 'Verzenden is gepauzeerd: er wordt geen nieuw werk uitgedeeld.',
     ago: { now: 'zojuist', min: n => `${n} min geleden`, hour: n => `${n} u geleden`, day: n => `${n} d geleden` }
   },
   fr: {
@@ -193,6 +224,8 @@ const STRINGS = {
     rec: 'recommandé',
     needDec: 'Attend votre décision',
     heads: { 'Needs your input': 'Attend votre saisie', 'Needs a capability it does not have': 'Il lui faut une capacité qu’il n’a pas', 'Blocked by a transient failure': 'Bloqué par une panne passagère' },
+    awaiting: n => `${n} attend votre réponse`,
+    answer: 'Ouvrir dans Mission Control pour répondre',
     moreA: n => `+${n} de plus sur ce ticket`,
     kinds: { decision: 'Décision', approval: 'Approbation', fact: 'Fait à renseigner', access: 'Accès à accorder', action: 'Action pour vous', question: 'Question' },
     squadTitle: 'Équipe',
@@ -215,6 +248,19 @@ const STRINGS = {
     squadUnsure: "Impossible de lire qui consulte la page ; ce qui est affiché est peut-être incomplet.",
     squadYouChat: "Aucune discussion de groupe ne vous est montrée.",
     squadNoAddr: "Ouvrez Mission Control dans votre navigateur.",
+    homeTitle: 'Accueil',
+    homeIntro: "Un regard calme sur ce qui vous attend, votre équipe et le dernier point.",
+    homeSee: "La page « Attend votre réponse » du menu les liste.",
+    homeAsk: plural('1 agent est signalé en attente de vous', '{n} agents sont signalés en attente de vous'),
+    homeNone: 'Aucun ticket ni mission bloquée n’attend votre réponse.',
+    homeBrief: (w, old) => `Dernier point, ${w ? w + (old ? ' : pas celui d’aujourd’hui' : '') : 'heure non enregistrée'}`,
+    homeSays: 'Le point dit :',
+    homeNoBrief: 'Pas encore de point.',
+    homeBriefErr: 'Impossible de lire le point pour le moment.',
+    homeUnknown: 'On ne sait pas si la distribution est en pause.',
+    homeLoading: 'Regard sur ce qui vous attend...',
+    homeStatus: { on_track: 'Sur la bonne voie', needs_attention: 'Demande de l’attention', at_risk: 'À risque' },
+    homePaused: "La distribution est en pause : aucun nouveau travail n’est confié.",
     ago: { now: "à l’instant", min: n => `il y a ${n} min`, hour: n => `il y a ${n} h`, day: n => `il y a ${n} j` }
   }
 }
@@ -360,12 +406,14 @@ async function look() {
 
   const names = []
   const named = new Set()
+  const labels = new Map()
 
   for (const p of people.profiles) {
     if (!isObj(p) || typeof p.name !== 'string' || !p.name || named.has(p.name)) continue
 
     named.add(p.name)
     names.push({ name: p.name, label: (text(isObj(p.look) && p.look.label) || text(p.display_name) || p.name).slice(0, MAX_LABEL) })
+    if (text(isObj(p.look) && p.look.label) || text(p.display_name)) labels.set(p.name, names[names.length - 1].label)
   }
 
   const records = new Map()
@@ -422,7 +470,7 @@ async function look() {
 
   const url = rows.length ? await addr() : null
 
-  return { rows, more, url, owner, partial, unknown: names.length > 0 && answered === 0 }
+  return { rows, more, url, owner, partial, unknown: names.length > 0 && answered === 0, labels }
 }
 
 // What a ticket's card shows, from fields GET /tickets already has: its first open ask (the server's own `what`, `type`, `reason`).
@@ -457,7 +505,7 @@ const optionsOf = (L, body) => {
     const m = marks[i]
     const w = body.slice(m.index + m[0].length, i + 1 < marks.length ? marks[i + 1].index : body.length).replace(/^[\s:,]+|[\s,;·•|]+$/g, '')
     if (Number(m[2]) !== i + 1 || w.length < 2) return null
-    list.push({ code: L + m[2], w: w.replace(/\s+/g, ' ') })
+    list.push({ code: L + m[2], w })
   }
   return list
 }
@@ -467,8 +515,7 @@ const words = (w, mark) => {
 
   return (mark ? w.replace(/\s*\(recommended\)/gi, '').replace(/\(recommended\b[\s;,:–—-]*/gi, '(').replace(/\(\)/g, '').replace(/^recommended\b[\s,:;-]*/i, '') : w).replace(/\s+/g, ' ').trim()
 }
-const decide = said => {
-  if (said.includes('\n')) return null
+const decideLine = said => {
   const heads = [...said.matchAll(HEAD)].map(m => ({ letter: m[2], label: m[3].trim(), before: m.index + m[1].replace(/\s+$/, '').length, from: m.index + m[0].length }))
   if (heads.length < 2 || heads.some((x, i) => x.letter !== String.fromCharCode(65 + i))) return null
   const groups = []
@@ -484,12 +531,108 @@ const decide = said => {
     }
     const list = optionsOf(heads[i].letter, body.trim())
     if (!list) return null
-    // The console's own test of "recommended"; with more than one marked in a decision, none is (the agent has not said which).
-    const rec = list.map(o => /^\(?recommended\b|\(recommended\b/i.test(o.w))
-    const one = rec.filter(Boolean).length === 1
-    groups.push({ head: `${heads[i].letter} ${heads[i].label}`, opts: list.slice(0, 12).map((o, n) => ({ code: o.code, rec: one && rec[n], text: cut(words(o.w, one && rec[n]), 120) })) })
+    groups.push({ letter: heads[i].letter, label: heads[i].label, opts: list })
   }
   return { before: said.slice(0, heads[0].before).trim(), groups, after }
+}
+// What the console reads of a reason's lines (tickets.js letteredChoices, singleCodedChoice, reasonWithoutOptions), as it reads them: lettered lines
+// A, B, ... in order, each with its own codes (`A Data: A1 x · A2 y`) or with its codes on the line below, one such line alone, or lettered options.
+// The console also reads "1 = x" and numbered lines; those stay plain text here.
+const LETTER = /^[\s>*+-]*(?:\*\*)?([A-H])(?:\*\*)?(?:\s*[.):\]]\s+|\s+[-–—]\s+|\s*:\s+|\s+(?=\S))(\S.*)$/
+const NUMBER = /^\s*(?:\*\*)?([1-9])(?:\*\*)?(?:[.)]\s+|\s+[-–—:]\s+|\s+(?=[A-Z"“'(*]))(\S.*)$/
+const LEAD = /^[\s>*+-]+/
+const DECISIONS = /\b(two|three|four|five|six|several|\d+)\s+decisions\b/i
+const ONE_OF = /\b(one letter|one number|pick one|choose one|reply\s+["“']?[A-H1-9]["”']?\s+or\s+["“']?[A-H1-9])/i
+const below = (L, s) => new RegExp('^' + L + '1(?=[\\s:,]).*[\\s|·•,;]' + L + '2(?=[\\s:,])').test(s.replace(LEAD, ''))
+const rec1 = w => /^\(?recommended\b|\(recommended\b/i.test(w)
+const runOf = lines => {
+  let run = []
+  let filled = 0 // the next line that is not blank, found once for a whole run of blank lines
+  for (let i = 0; i < lines.length; i++) {
+    const m = LETTER.exec(lines[i])
+    const last = run[run.length - 1]
+    if (m && m[1] === String.fromCharCode(65 + run.length)) { run.push({ letter: m[1], text: m[2].trim(), at: i }); continue }
+    if (last && !last.below && below(last.letter, lines[i])) { last.below = lines[i].replace(LEAD, '').trim(); continue }
+    if (last && !lines[i].trim()) {
+      if (last.below) continue
+      if (i >= filled) for (filled = i + 1; filled < lines.length && !lines[filled].trim(); filled++);
+      if (filled < lines.length && below(last.letter, lines[filled])) continue
+    }
+    if (run.length >= 2) break
+    if (!lines[i].trim() && run.length) continue
+    run = m && m[1] === 'A' ? [{ letter: 'A', text: m[2].trim(), at: i }] : []
+  }
+  return run.length >= 2 && run.length <= 8 ? run : null
+}
+const codedLine = it => {
+  const f = new RegExp('(^|[\\s(:*])' + it.letter + '1(?=[\\s:,)])').exec(it.text)
+  const from = f ? f.index + f[1].length : 0
+  const opts = f && optionsOf(it.letter, it.text.slice(from))
+  return opts ? { letter: it.letter, label: it.text.slice(0, from).replace(/[*_`]+/g, '').replace(/[\s:,;–—-]+$/, '').trim(), opts } : null
+}
+const lettered = said => {
+  const lines = said.split('\n')
+  const run = runOf(lines)
+  if (!run) {
+    const found = lines.map(l => LETTER.exec(l)).filter(m => m && m[1] === 'A')
+    const d = found.length === 1 ? codedLine({ letter: 'A', text: found[0][2].trim() }) : null
+
+    return d && d.label.length <= 40 && !/[.!?]/.test(d.label) && d.opts.filter(o => rec1(o.w)).length < 2 ? [d] : null
+  }
+  let unread = false
+  const got = run.map(it => {
+    const own = codedLine(it)
+    if (!it.below) return own
+    const under = optionsOf(it.letter, it.below)
+    if (!under) { unread = true; return null }
+    if (!own) return { letter: it.letter, label: it.text.replace(/\*\*|`/g, '').replace(/[\s:,;–—-]+$/, '').trim(), opts: under }
+    if (own.opts.map(o => o.code).join(' ') !== under.map(o => o.code).join(' ')) unread = true
+    return own
+  })
+  if (unread) return null
+  if (got.every(Boolean)) return got
+  if (got.some(Boolean)) return null
+  if (DECISIONS.test(lines.slice(0, run[0].at).join('\n')) && !ONE_OF.test(said)) return null
+  const opts = run.map(it => ({ code: it.letter, w: it.text }))
+
+  return opts.some(o => /^[a-z]/.test(o.w)) || opts.filter(o => rec1(o.w)).length > 1 ? null : [{ letter: '', label: '', opts }]
+}
+// The reason without the lines that are the options (reasonWithoutOptions); a one-line reason is kept whole.
+const without = (said, gs) => {
+  if (!said.includes('\n')) return said
+  const texts = new Set()
+  const codes = new Set()
+  gs.forEach(g => { g.letter && codes.add(g.letter); g.opts.forEach(o => texts.add(o.w.trim())) })
+  const kept = []
+  for (const l of said.split('\n')) {
+    const under = [...codes].filter(c => below(c, l)).map(c => optionsOf(c, l.replace(LEAD, '').trim()))[0]
+    if (under && under.every(o => texts.has(o.w.trim()))) continue
+    if ([LETTER.exec(l), NUMBER.exec(l)].some(m => m && (texts.has(m[2].trim()) || codes.has(m[1])))) continue
+    if (!l.trim() && kept.length && !kept[kept.length - 1].trim()) continue
+    kept.push(l)
+  }
+
+  return kept.join('\n').trim()
+}
+const shape = gs => {
+  return gs.map(g => {
+    // The console's own test of "recommended"; with more than one marked in a decision, none is (the agent has not said which).
+    const rec = g.opts.map(o => rec1(o.w))
+    const one = rec.filter(Boolean).length === 1
+
+    return { letter: g.letter, label: cut(g.label, MAX_LABEL), opts: g.opts.map((o, n) => ({ code: o.code, rec: one && rec[n], text: cut(words(o.w, one && rec[n]), 120) })) }
+  })
+}
+// A reason's decisions: the one-line rule first, then the lines' (the console's order); `text` is what is left to say beside them.
+const decide = said => {
+  // A block reason this long is an agent's report, not a question; it is not searched for options (the console's search is slow on long runs of blank lines).
+  if (said.length > 8000 || (said.match(/\n/g) || []).length >= 400) return null
+
+  const d = said.includes('\n') ? null : decideLine(said)
+  const gs = d ? d.groups : lettered(said)
+  const groups = gs && shape(gs)
+
+  return groups && { groups, text: d ? [d.before, d.after].filter(Boolean).join('\n') : without(said, gs) }
 }
 const cardOf = k => {
   const open = (Array.isArray(k.asks) ? k.asks : []).filter(x => isObj(x) && x.state === 'open')
@@ -500,11 +643,13 @@ const cardOf = k => {
   const d = a && !q && a.source !== 'proposal' ? decide(raw) : null
   return {
     high: k.priority === 'high',
+    // The agent's own sentence on why it is high: the ask's bold first line in the console.
+    why: a && a.priority === 'high' ? cut(text(a.priority_reason).trim(), MAX_TEXT) : '',
     board: isObj(k.board) && typeof k.board.slug === 'string' ? k.board.slug : '',
     kind: !a ? '' : d ? 'decision' : q ? 'question' : text(a.type),
     // The question chip says it; the console's heading for one is only "filed this card as a question".
     what: d ? 'decision' : a && !q ? text(a.what).slice(0, MAX_LABEL) : '',
-    said: cut(plain(d ? [d.before, d.after].filter(Boolean).join('\n') : raw).split('\n').map(x => x.trim()).filter(Boolean).slice(0, 4).join('\n'), MAX_BODY),
+    said: cut(plain(d ? d.text : raw).split('\n').map(x => x.trim()).filter(Boolean).slice(0, 4).join('\n'), MAX_BODY),
     groups: d ? d.groups : [],
     extra: Math.max(0, open.length - 1)
   }
@@ -524,6 +669,29 @@ const listOf = (list, cap, rich) => {
   }))
 
   return { total: all.length, rows, more: all.length - rows.length }
+}
+
+// The agents' pictures: GET /agent-avatars?inline=1 sends each one as a data URL inside the JSON, which the app's REST door can carry (an <img> at the
+// console's address would not carry the sign-in). Only a small png, jpeg or webp data URL is kept; the rest is the letter badge. Asked again after 30 minutes.
+const FACE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/
+const MAX_FACE = 40000
+let FACES = new Map()
+let FACES_AT = 0
+async function faces() {
+  if (Date.now() - FACES_AT < 1800000) return FACES
+
+  FACES_AT = Date.now()
+
+  const a = await get('/agent-avatars?inline=1').catch(() => null)
+  const found = new Map()
+
+  if (!isObj(a)) FACES_AT = Date.now() - 1500000 // a failed read is tried again in 5 minutes
+
+  for (const [who, f] of isObj(a) && isObj(a.avatars) ? Object.entries(a.avatars) : []) {
+    if (isObj(f) && typeof f.src === 'string' && f.src.length <= MAX_FACE && FACE.test(f.src)) found.set(who, f.src)
+  }
+
+  return found.size ? (FACES = found) : FACES
 }
 
 // GET /tickets (cut to what this person may see): the tickets and the stuck missions (`stalled`). A 403 is owner only; any other
@@ -546,6 +714,7 @@ async function tix(key) {
 
   const url = t.rows.length || stuck.rows.length ? await addr() : null
   const projects = new Map()
+  const patch = more => key && USERS > 0 && queryClient && queryClient.setQueryData && queryClient.setQueryData(key, old => (isObj(old) && old.rows === t.rows ? { ...old, ...more } : old))
 
   // The project each board belongs to: one read for every card, never one per ticket. The cards are drawn at once; the names are added to this
   // answer when the boards arrive (however late), only while a page is still mounted and only if this answer is still the one shown.
@@ -557,11 +726,12 @@ async function tix(key) {
         if (isObj(b) && typeof b.slug === 'string' && isObj(b.project) && text(b.project.name)) found.set(b.slug, text(b.project.name).slice(0, MAX_LABEL))
       }
 
-      if (found.size && USERS > 0 && key && queryClient && queryClient.setQueryData) queryClient.setQueryData(key, old => (isObj(old) && old.rows === t.rows ? { ...old, projects: found } : old))
+      if (found.size) patch({ projects: found })
     })
+    faces().then(f => f.size && patch({ faces: f }), () => null)
   }
 
-  return { owner: true, ...t, stuck, projects, url, partial: a.complete === false }
+  return { owner: true, ...t, stuck, projects, faces: FACES, url, partial: a.complete === false }
 }
 
 // The squad: /roster (reads every board: slow poll), /threads, /me and the console address together, then the newest chat's messages. 403 = owner
@@ -661,12 +831,38 @@ async function squad(key) {
     people,
     more: Math.max(0, all.length - people.length),
     active: boards ? null : all.filter(p => state(p) === 'working').length,
+    waiting: all.filter(p => state(p) === 'waiting').length,
     boards,
     found,
     room,
     msgs,
     partial,
     url: link(ad)
+  }
+}
+
+// Home's two small reads: the newest brief (its one line and status) and /brief (is dispatch paused). Each fails alone; both 403 = owner only.
+async function homeRead() {
+  const one = p => get(p).then(v => ({ v }), e => ({ e }))
+  const [b, s] = await Promise.all([one('/brief/latest'), one('/brief')])
+  const codes = [b, s].map(x => (x.e ? statusOf(x.e) : 0))
+
+  if (codes.every(c => c === 403)) return { owner: false }
+  if (codes.includes(401)) return { owner: true, signedOut: true }
+  if (b.e && s.e) throw b.e
+
+  const p = !b.e && isObj(b.v) && b.v.available === true && isObj(b.v.payload) ? b.v.payload : null
+  // A version 1 brief has one recommended action; a version 2 one, its first priority.
+  const first = p && (text(p.recommended_next_action) || (Array.isArray(p.priorities) && isObj(p.priorities[0]) ? text(p.priorities[0].text) : ''))
+  const at = p ? Number(b.v.generated_at) : 0
+
+  return {
+    owner: true,
+    got: b.e ? 'failed' : p ? 'ok' : 'none',
+    said: first ? cut(first, MAX_TEXT) : '',
+    status: p && /^(on_track|needs_attention|at_risk)$/.test(p.overall_status) ? p.overall_status : '',
+    at: at > 0 && Number.isFinite(at) ? secondsOf(at) : 0,
+    paused: !s.e && isObj(s.v) && typeof s.v.dispatch_paused === 'boolean' ? s.v.dispatch_paused : null
   }
 }
 
@@ -690,7 +886,7 @@ const poll = () => {
   if (!STOP) {
     STOP = every(() => {
       if (queryClient && !(typeof document === 'object' && document.visibilityState === 'hidden')) {
-        for (const k of ['tickets', 'squad']) queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' }, { cancelRefetch: false })
+        for (const k of ['tickets', 'squad', 'home']) queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' }, { cancelRefetch: false })
       }
     }, TIX_EVERY)
   }
@@ -718,6 +914,14 @@ const useSquad = () => {
   useEffect(poll, [])
 
   return useQuery({ queryKey: key, queryFn: () => squad(key), staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+}
+
+const useHome = () => {
+  const scope = useScope()
+
+  useEffect(poll, [])
+
+  return useQuery({ queryKey: [ID, 'home', scope], queryFn: homeRead, staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
 }
 
 const useLang = () => {
@@ -765,37 +969,77 @@ const dur = (t, sec) => {
 }
 const chip = { ...line, borderRadius: '999px', padding: '0 0.5rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }
 
-// A ticket as the console's My Tickets draws it, read only: who, the name, HIGH, the project, how long, the kind and heading, the ask's
-// first lines and a decision's options (the recommended one marked). Answering needs the passkey, so the one button hands over to the browser.
-function Card({ row, t, project, go }) {
+// A stable colour from a name, out of the app's own palette (never a guess at the server's), and the first letter to wear on it.
+const TONES = ['accent', 'green', 'purple', 'orange', 'blue', 'cyan', 'red']
+const toneOf = s => {
+  let n = 0
+
+  for (const c of s) n = (n * 31 + c.codePointAt(0)) >>> 0
+
+  return `var(--ui-${TONES[n % TONES.length]}, var(--ui-text-secondary))`
+}
+// The agent's face: its own picture when the console sent one as a checked data URL (see `faces`), over a round letter badge that stays if it will not load.
+function Face({ who, name, src }) {
+  const tone = toneOf(who)
+
+  return h('span', { 'aria-hidden': 'true', style: { position: 'relative', flex: 'none', width: '2.25rem', height: '2.25rem', borderRadius: '50%', overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, color: PRIMARY, background: tint(tone, 22) } },
+    (Array.from(name.trim())[0] || '?').toUpperCase(),
+    typeof src === 'string' && FACE.test(src) ? h('img', { src, alt: '', decoding: 'async', style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }, onError: e => { e.currentTarget.style.display = 'none' } }) : null)
+}
+const GREEN = 'var(--ui-green, var(--ui-text-secondary))'
+const ORANGE = 'var(--ui-orange, var(--ui-text-secondary))'
+// Small words are ink on a tint of the colour, never the colour itself on the page (orange or green on white is under 4.5:1).
+const PRIMARY = 'var(--ui-text-primary)'
+const tint = (c, n) => `color-mix(in srgb, ${c} ${n}%, transparent)`
+const flag = { ...chip, fontWeight: 600, color: PRIMARY, background: tint(ORANGE, 16), borderColor: ORANGE }
+const ring = { onFocus: e => { if (e.currentTarget.matches(':focus-visible')) e.currentTarget.style.outline = '2px solid var(--ui-accent, var(--ui-text-primary))' }, onBlur: e => { e.currentTarget.style.outline = '' } }
+
+// A ticket as the console's My Tickets draws it, read only: the agent's face, the name, HIGH, the project, who waits and how long, "n awaiting you"; then the
+// ask (the agent's own sentence on why, the kind and heading, its first lines, and a decision's options side by side with the recommended one marked).
+// Answering needs the passkey, so the one button hands over to the browser.
+function Card({ row, t, project, face, label, go }) {
   const c = row.card
   const own = (o, k) => Object.hasOwn(o, k) && o[k]
   const kind = own(t.kinds, c.kind)
   const head = c.what === 'decision' ? t.needDec : own(t.heads, c.what) || c.what
+  const name = label || row.who.charAt(0).toUpperCase() + row.who.slice(1)
+  const wait = [name, row.at > 0 ? t.wait(dur(t, Math.max(0, Date.now() / 1000 - row.at))) : ''].filter(Boolean).join(' · ')
 
   return h(
     'li',
-    { style: { ...line, ...flex('0.375rem'), padding: '0.75rem', listStyle: 'none' } },
-    h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', minWidth: 0 } },
-      row.who ? h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600 } }, row.who) : null,
-      c.high ? h('span', { style: { ...chip, fontWeight: 600, borderColor: 'var(--ui-text-secondary)' } }, t.high) : null,
-      project ? h('span', { dir: 'auto', style: { ...chip, ...muted, whiteSpace: 'normal' } }, project) : null),
-    h('div', { dir: 'auto', style: { ...wrap, fontWeight: 600 } }, row.title || t.untitled),
-    h('div', { style: { ...muted, fontSize: '0.8125rem' } }, [row.at > 0 ? t.wait(dur(t, Math.max(0, Date.now() / 1000 - row.at))) : '', row.asks ? t.asks(row.asks) : ''].filter(Boolean).join(' · ')),
-    kind || head
-      ? h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', minWidth: 0 } },
-          kind ? h('span', { style: chip }, kind) : null,
-          head ? h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600 } }, head) : null)
+    { style: { ...line, ...flex('0.75rem'), padding: '1rem', listStyle: 'none' } },
+    h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: '0.75rem', minWidth: 0 } },
+      h(Face, { who: row.who, name, src: face }),
+      h('div', { style: flex('0.125rem', { flex: 1 }) },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', minWidth: 0 } },
+          h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '1rem' } }, row.title || t.untitled),
+          c.high ? h('span', { style: flag }, t.high) : null,
+          project ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.25rem', ...muted, fontSize: '0.75rem', minWidth: 0 } },
+            h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '0.5rem', height: '0.5rem', borderRadius: '50%', background: toneOf(project) } }),
+            h('span', { dir: 'auto', style: wrap }, project)) : null),
+        wait ? h('div', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.8125rem' } }, wait) : null),
+      row.asks ? h('span', { style: { ...flag, flex: 'none' } }, t.awaiting(row.asks)) : null),
+    kind || head || c.why || c.said || c.groups.length
+      ? h('div', { style: flex('0.5rem', { borderInlineStart: '3px solid var(--ui-accent, var(--ui-stroke-secondary))', borderRadius: '0.25rem', paddingInlineStart: '0.75rem' }) },
+          c.why ? h('div', { dir: 'auto', style: { ...wrap, fontWeight: 700, borderInlineStart: `3px solid ${ORANGE}`, paddingInlineStart: '0.5rem' } }, c.why) : null,
+          kind ? h('span', { style: { ...chip, alignSelf: 'flex-start', fontSize: '0.6875rem' } }, kind) : null,
+          head ? h('div', { dir: 'auto', style: { ...wrap, fontWeight: 600 } }, head) : null,
+          c.said ? h('div', { dir: 'auto', style: { ...wrap, whiteSpace: 'pre-line', fontSize: '0.875rem' } }, c.said) : null,
+          c.groups.map((g, i) =>
+            h('div', { key: i, style: flex('0.375rem') },
+              g.letter || g.label
+                ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 } },
+                    g.letter ? h('span', { style: { flex: 'none', width: '1.25rem', height: '1.25rem', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6875rem', fontWeight: 700, color: PRIMARY, background: 'transparent', border: `1px solid ${PRIMARY}` } }, g.letter) : null,
+                    g.label ? h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600 } }, g.label) : null)
+                : null,
+              h('ul', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 14rem), 1fr))', gap: '0.5rem', margin: 0, padding: 0 } }, g.opts.map(o =>
+                h('li', { key: o.code, style: { ...line, display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 0.625rem', listStyle: 'none', minWidth: 0, ...(o.rec ? { borderColor: `color-mix(in srgb, ${GREEN} 60%, transparent)`, background: `color-mix(in srgb, ${GREEN} 10%, transparent)` } : null) } },
+                  h('span', { style: { ...chip, flex: 'none', fontSize: '0.6875rem', fontWeight: 600 } }, o.code),
+                  h('span', { dir: 'auto', style: { ...wrap, flex: 1, fontSize: '0.875rem' } }, o.text),
+                  o.rec ? h('span', { style: { flex: 'none', color: PRIMARY, background: tint(GREEN, 22), borderRadius: '0.25rem', padding: '0 0.375rem', fontSize: '0.6875rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' } }, t.rec) : null))))))
       : null,
-    c.said ? h('div', { dir: 'auto', style: { ...wrap, whiteSpace: 'pre-line' } }, c.said) : null,
-    c.groups.map(g =>
-      h('div', { key: g.head, style: flex('0.25rem') },
-        h('div', { dir: 'auto', style: { ...wrap, ...muted, fontWeight: 600 } }, g.head),
-        h('ul', { style: flex('0.25rem', { margin: 0, padding: 0 }) }, g.opts.map(o =>
-          h('li', { key: o.code, dir: 'auto', style: { ...wrap, listStyle: 'none', fontWeight: o.rec ? 600 : 400 } },
-            h('span', { style: { fontWeight: 600 } }, o.code + ' '), o.text, o.rec ? h('span', { style: { ...chip, marginInlineStart: '0.5rem', textTransform: 'uppercase', fontSize: '0.6875rem' } }, t.rec) : null))))),
     c.extra ? h('div', { style: { ...muted, fontSize: '0.8125rem' } }, t.moreA(c.extra)) : null,
-    go ? h('button', { type: 'button', style: { ...line, padding: '0.125rem 0.5rem', alignSelf: 'flex-start', cursor: 'pointer' }, onClick: go }, t.view) : null
+    go ? h('button', { type: 'button', style: { ...line, padding: '0.375rem 0.75rem', alignSelf: 'flex-start', cursor: 'pointer' }, ...ring, onClick: go }, t.answer) : null
   )
 }
 
@@ -821,14 +1065,16 @@ const openBtn = (url, t, none) =>
   url
     ? h('button', { key: 'open', type: 'button', style: { ...line, padding: '0.375rem 0.75rem', alignSelf: 'flex-start', cursor: 'pointer' }, onClick: () => CTX && CTX.os.openExternal(url) }, t.open)
     : none ? h('p', { key: 'addr', style: { ...muted, margin: 0 } }, t[none]) : null
-const shell = (title, intro, body) =>
-  h(
-    'div',
-    { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '1.25rem' }) },
-    h('h1', { style: { fontSize: '1.125rem', fontWeight: 600, margin: 0 } }, title),
-    h('p', { style: { ...muted, margin: 0 } }, intro),
-    h('div', { style: flex('0.75rem') }, body)
-  )
+// `column`: the console centres its ticket list in a column of about 60rem; the other pages stay full width.
+const shell = (title, intro, body, column) => {
+  const inner = [
+    h('h1', { key: 'h', style: { fontSize: '1.125rem', fontWeight: 600, margin: 0 } }, title),
+    h('p', { key: 'i', style: { ...muted, margin: 0 } }, intro),
+    h('div', { key: 'b', style: flex('0.75rem') }, body)
+  ]
+
+  return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '1.25rem' }) }, column ? h('div', { style: flex('0.75rem', { width: '100%', maxWidth: '60rem', marginInline: 'auto' }) }, ...inner) : inner)
+}
 const flex = (gap, extra) => ({ display: 'flex', flexDirection: 'column', gap, minWidth: 0, ...extra })
 const ul = flex('0.5rem', { margin: 0, padding: 0 })
 
@@ -873,7 +1119,7 @@ function Page() {
       h('ul', { key: k + 'l', style: ul }, list.map(row => {
         const link = url && ticketLink(url, row.key)
 
-        if (row.card) return h(Card, { key: row.key, row, t, project: tk.projects && tk.projects.get(row.card.board), go: link ? () => CTX && CTX.os.openExternal(link) : null })
+        if (row.card) return h(Card, { key: row.key, row, t, project: tk.projects && tk.projects.get(row.card.board), face: tk.faces && tk.faces.get(row.who), label: data && data.labels && data.labels.get(row.who), go: link ? () => CTX && CTX.os.openExternal(link) : null })
 
         return h(Row, {
           key: row.key,
@@ -906,7 +1152,7 @@ function Page() {
   // "Nothing" only when chat, tickets and stuck missions were all read whole and are all empty.
   if (data && data.owner && !data.unknown && !stale && ok(tk) && !tStale && !rows.length && !nT && !nS) note('empty')
 
-  return shell(t.title, t.intro, body)
+  return shell(t.title, t.intro, body, true)
 }
 
 function SquadPage() {
@@ -950,6 +1196,73 @@ function SquadPage() {
   return shell(t.squadTitle, t.squadIntro, body)
 }
 
+// Home: read only, a block each; a block that fails says one quiet line and the others still show.
+function HomePage() {
+  const t = useLang()
+  const tickets = useTickets()
+  const sq = useSquad()
+  const home = useHome()
+  const tk = tickets.data
+  const d = sq.data
+  const hm = home.data
+  const body = []
+  const calm = noteIn(body, t, 'status')
+  const put = (k, s, style = muted) => body.push(h('p', { key: k, dir: 'auto', style: { ...style, ...wrap } }, s))
+  const okT = ok(tk)
+  const okS = Boolean(d && d.owner && !d.signedOut)
+  const okH = Boolean(hm && hm.owner && !hm.signedOut)
+  // A failed refresh keeps the old answer: it is shown with the same warning the other pages give.
+  const stale = (tickets.isError && tk) || (okT && tk.partial) || (sq.isError && d) || (okS && (d.boards || d.partial)) || (home.isError && hm)
+  const wait = okS ? d.waiting : 0
+  const sure = okT && !tickets.isError && !tk.partial && okS && !sq.isError && !d.boards && d.colleague === false
+
+  if (okH && hm.paused) put('hp', t.homePaused, warn)
+  else if ((okH && hm.paused === null) || (home.isError && !hm)) put('hu', t.homeUnknown)
+
+  if (stale) put('hx', t.stale, warn)
+
+  if (!tk && !d && !hm && !tickets.isError && !sq.isError && !home.isError) calm('homeLoading')
+
+  if (tickets.isError && !tk) calm('tixError')
+  else if (tk && !tk.owner) calm('ownerTix')
+  else if (okT) {
+    if (tk.total) put('ht', t.tix(tk.total), bold)
+    if (tk.stuck.total) put('hs', t.stuck(tk.stuck.total), bold)
+    if (tk.total || tk.stuck.total) put('hw', t.homeSee)
+  }
+
+  if ((sq.isError && !d) || (d && d.signedOut)) calm('squadError')
+  else if (d && !d.owner) calm('squadOwner')
+  else if (okS) {
+    if (d.people.length) put('hq', t.squadCount(d.people.length + d.more, d.active), bold)
+    else calm(d.colleague === null ? 'squadUnsure' : d.colleague ? 'squadYou' : 'squadEmpty')
+    if (wait) put('hk', t.homeAsk(d.boards ? wait + '+' : wait))
+  }
+
+  // "Nothing" only when every source was read whole and none has anything.
+  if (sure && !tk.total && !tk.stuck.total && !wait) put('he', t.homeNone)
+
+  if (home.isError && !hm) put('hf', t.homeBriefErr)
+  else if (okH && hm.got === 'failed') put('hf', t.homeBriefErr)
+  else if (okH && hm.got === 'none') put('hn', t.homeNoBrief)
+  else if (okH && (hm.said || hm.status)) {
+    // Older than a day and a bit: said so, and drawn quiet; the agent's words are quoted, never the page's own sentence.
+    const old = hm.at > 0 && Date.now() / 1000 - hm.at > 93600
+    const tone = old || hm.at <= 0 ? muted : {}
+
+    put('hb', t.homeBrief(hm.at > 0 ? ago(t, hm.at) : '', old), { ...bold, ...tone })
+    if (hm.status) put('hs2', t.homeStatus[hm.status], tone)
+    if (hm.said) {
+      put('hy', t.homeSays)
+      put('hl', `“${hm.said}”`, { ...tone, margin: 0, borderLeft: '3px solid var(--ui-stroke-secondary)', paddingLeft: '0.75rem' })
+    }
+  }
+
+  body.push(openBtn((okT && tk.url) || (okS && d.url) || null, t))
+
+  return shell(t.homeTitle, t.homeIntro, body)
+}
+
 function Bar() {
   const t = useLang()
   const waiting = useWaiting()
@@ -969,10 +1282,11 @@ function Bar() {
     : null
 }
 
-// Home's nav id goes first here later (the portal menu still pins Chats and Agents above everything).
-const HOME_FIRST = []
-// Our own hand drawn line icons (24 grid): our two rows and the menu's fold button.
+// Home goes first among our rows (the portal menu still pins Chats and Agents above everything).
+const HOME_FIRST = [`${ID}:home-nav`]
+// Our own hand drawn line icons (24 grid): our three rows and the menu's fold button.
 const GLYPHS = {
+  home: 'M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5',
   waiting: 'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 19.5a2 2 0 0 0 4 0',
   squad: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M3 19c0-3 2.7-5 6-5s6 2 6 5M16 11a2.5 2.5 0 1 0 0-5M17 14c2.5.3 4 2 4 5',
   fold: 'M4 5h16v14H4zM9 5v14'
@@ -1032,6 +1346,8 @@ export default {
     if (typeof useQuery === 'function' && ROUTES_AREA) {
       attempt(() => ctx.register({ id: 'page', area: ROUTES_AREA, title: STRINGS[browserLang()].title + SUFFIX, data: { path: PATH }, render: () => h(Page, null) }))
 
+      attempt(() => ctx.register({ id: 'home-page', area: ROUTES_AREA, title: STRINGS[browserLang()].homeTitle + SUFFIX, data: { path: HOME_PATH }, render: () => h(HomePage, null) }))
+
       attempt(() => ctx.register({ id: 'squad-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: SQUAD_PATH }, render: () => h(SquadPage, null) }))
 
       if (STATUSBAR_AREAS && STATUSBAR_AREAS.right) {
@@ -1042,6 +1358,7 @@ export default {
     // Label and theme name are plain data: written at load, again once the console's language is read.
     let drop = null
     let dropSquad = null
+    let dropHome = null
     let dropTheme = null
     let style = null
 
@@ -1100,11 +1417,12 @@ export default {
     const row = lang => {
       if (drop) drop()
       if (dropSquad) dropSquad()
+      if (dropHome) dropHome()
       if (dropTheme) dropTheme()
-      drop = dropSquad = dropTheme = null
+      drop = dropSquad = dropHome = dropTheme = null
 
       try {
-        if (style) style.textContent = paperCss({ waiting: STRINGS[lang].title + SUFFIX, squad: STRINGS[lang].squadTitle + SUFFIX })
+        if (style) style.textContent = paperCss({ home: STRINGS[lang].homeTitle + SUFFIX, waiting: STRINGS[lang].title + SUFFIX, squad: STRINGS[lang].squadTitle + SUFFIX })
       } catch (err) {
         // the look is optional
       }
@@ -1119,6 +1437,7 @@ export default {
 
       if (SIDEBAR_NAV_AREA && typeof useQuery === 'function') {
         drop = attempt(() => ctx.register({ id: 'nav', area: SIDEBAR_NAV_AREA, data: { path: PATH, label: STRINGS[lang].title + SUFFIX, codicon: 'bell' } }))
+        dropHome = attempt(() => ctx.register({ id: 'home-nav', area: SIDEBAR_NAV_AREA, data: { path: HOME_PATH, label: STRINGS[lang].homeTitle + SUFFIX, codicon: 'home' } }))
         dropSquad = attempt(() => ctx.register({ id: 'squad-nav', area: SIDEBAR_NAV_AREA, data: { path: SQUAD_PATH, label: STRINGS[lang].squadTitle + SUFFIX, codicon: 'organization' } }))
       }
     }
