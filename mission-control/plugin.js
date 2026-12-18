@@ -1,4 +1,4 @@
-// page-version: 1.9.0 (raise with every change, or the app offers no update)
+// page-version: 1.11.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home" and "Your squad".
 //
 // READ ONLY, with one narrow exception. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -1066,7 +1066,14 @@ async function squad(key) {
 
 // Home's reads, each alone (one that fails never takes another down): the newest brief and /brief (is dispatch paused), who is looking (/me), the day
 // (calendar and open tasks, kept by the console for a few minutes) and the board's newest work. Both 403 = owner only.
-const lines = v => (Array.isArray(v) ? v : []).slice(0, 8).map(x => (isObj(x) ? { text: cut(text(x.text || x.summary).trim(), MAX_TEXT), why: cut(text(x.reason).trim(), MAX_TEXT) } : null)).filter(x => x && x.text)
+// A brief line that names a card (its evidence says a kanban task and its board is known) can open that mission; any other line has no way in.
+const lineGo = x => {
+  const board = text(x.board).slice(0, 100) || (/^kanban:(.+)$/.exec(text(x.source)) || [])[1] || ''
+  const ev = (Array.isArray(x.evidence) ? x.evidence : []).find(e => isObj(e) && e.kind === 'kanban_task' && text(e.id))
+
+  return ev && board ? { board: text(board).slice(0, 100), task: text(ev.id).slice(0, 200) } : null
+}
+const lines = v => (Array.isArray(v) ? v : []).slice(0, 8).map(x => (isObj(x) ? { text: cut(text(x.text || x.summary).trim(), MAX_TEXT), why: cut(text(x.reason).trim(), MAX_TEXT), go: lineGo(x) } : null)).filter(x => x && x.text)
 async function homeRead() {
   const one = p => get(p).then(v => ({ v }), e => ({ e }))
   const [b, s] = await Promise.all([one('/brief/latest'), one('/brief')])
@@ -1612,6 +1619,12 @@ const screenLink = (base, hash) => {
   }
 }
 const goTo = url => (url ? () => CTX && CTX.os.openExternal(url) : null)
+// A name that is a way into the console: a real button (Enter and Space work, it takes the focus ring) that underlines on hover and focus, opening the checked
+// address only through openExternal; with no address, no id or a failed address check it is the plain text it was.
+const underline = on => e => { e.currentTarget.style.textDecoration = on ? 'underline' : '' }
+const asLink = (kids, url, label, style) => (url
+  ? h('button', { type: 'button', 'aria-label': label, style: { background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', color: 'inherit', textAlign: 'start', cursor: 'pointer', overflowWrap: 'anywhere', minWidth: 0, ...style }, onFocus: e => { ring.onFocus(e); e.currentTarget.style.textDecoration = 'underline' }, onBlur: e => { ring.onBlur(e); e.currentTarget.style.textDecoration = '' }, onMouseEnter: underline(true), onMouseLeave: underline(false), onClick: goTo(url) }, kids)
+  : kids)
 
 const bold = { fontWeight: 600, margin: 0 }
 // A warning is louder than a note, and sits above the lists it qualifies.
@@ -1986,16 +1999,16 @@ function Card({ row, t, w, project, color, face, label, base }) {
 
   return h('li', { style: { ...flex('0.9rem'), listStyle: 'none', padding: `1.1rem ${GUTTER}`, border: STROKE, borderRadius: '1rem', background: CARD } },
     h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: '0.8rem', flexWrap: 'wrap', minWidth: 0 } },
-      h(Face, { who: row.who, name, src: face }),
+      asLink(h(Face, { who: row.who, name, src: face }), ticketLink(base, row.key), row.title || t.untitled, { flex: 'none', alignSelf: 'flex-start', borderRadius: '50%' }),
       h('div', { style: flex('0.2rem', { flex: '1 1 14rem' }) },
         h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', minWidth: 0 } },
-          h('h2', { dir: 'auto', style: { ...wrap, margin: 0, fontWeight: 700, fontSize: '1.05rem' } }, row.title || t.untitled),
+          h('h2', { dir: 'auto', style: { ...wrap, margin: 0, fontWeight: 700, fontSize: '1.05rem' } }, asLink(row.title || t.untitled, ticketLink(base, row.key), row.title || t.untitled, { fontWeight: 700 })),
           c.high ? h('span', { style: high }, t.high) : null,
           project ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.25rem', ...muted, fontSize: '0.72rem', fontWeight: 500, minWidth: 0 } },
             h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '0.5rem', height: '0.5rem', borderRadius: '50%', background: color || toneOf(project) } }),
             h('span', { dir: 'auto', style: wrap }, project)) : null),
         wait ? h('div', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.78rem' } }, wait) : null,
-        c.labels && c.labels.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, c.labels.map(x => h('span', { key: x, dir: 'auto', style: { ...pill, ...wash('var(--ui-text-primary)', 8), fontWeight: 500, letterSpacing: 0 } }, x))) : null),
+        c.labels && c.labels.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, c.labels.slice(0, 4).concat(c.labels.length > 4 ? [`+${c.labels.length - 4}`] : []).map(x => h('span', { key: x, dir: 'auto', style: { ...pill, ...wash('var(--ui-text-primary)', 8), fontWeight: 500, letterSpacing: 0 } }, x))) : null),
       row.asks ? h('span', { style: { flex: 'none', padding: '0.25rem 0.6rem', borderRadius: '0.5rem', ...wash(ACC, 12), fontSize: '0.75rem', fontWeight: 700 } }, w('{n} awaiting you', { n: row.asks })) : null),
     shown.map(a => h(Ask, { key: a.id, c: a, row, t, w, name, base, label })),
     !open && c.asks.length > 1 ? btn(w('Show all {n}', { n: c.asks.length + c.more }), redo(() => UI.open.add(`a:${row.key}`)), 'asks', { ...button, alignSelf: 'flex-start' }) : null,
@@ -2018,7 +2031,7 @@ function Stuck({ row, t, w, base, label, face, project, color }) {
       h(Face, { who: row.who || 'mission', name: name || '?', src: face }),
       h('div', { style: flex('0.2rem', { flex: 1 }) },
         h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', minWidth: 0 } },
-          h('h3', { dir: 'auto', style: { ...wrap, margin: 0, fontWeight: 700, fontSize: '1.05rem' } }, row.title || t.untitled),
+          h('h3', { dir: 'auto', style: { ...wrap, margin: 0, fontWeight: 700, fontSize: '1.05rem' } }, asLink(row.title || t.untitled, mission, row.title || t.untitled, { fontWeight: 700 })),
           h('span', { style: { ...pill, ...wash(ACC, 14), border: `1px solid ${tint(ACC, 40)}` } }, t.stuckPill),
           project ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.25rem', ...muted, fontSize: '0.72rem', fontWeight: 500, minWidth: 0 } },
             h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '0.5rem', height: '0.5rem', borderRadius: '50%', background: color || toneOf(project) } }),
@@ -2069,7 +2082,8 @@ function Filters({ rows, stuck, w }) {
   return offered || aging || UI.aging
     ? h('div', { role: 'group', 'aria-label': w('Filter by label'), style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' } },
         offered ? h('span', { style: microLabel }, w('Labels')) : null,
-        offered ? names.slice(0, 16).map(x => h('button', { key: x, type: 'button', 'aria-pressed': UI.labels.has(x) ? 'true' : 'false', style: chipOf(UI.labels.has(x)), ...ring, onClick: toggle(UI.labels, x) }, x === '' ? w('No label') : x, h('span', { style: { ...muted, fontSize: '0.72rem', marginInlineStart: '0.35rem' } }, count.get(x)))) : null,
+        offered ? (UI.open.has('labels') ? names : names.filter((x, i) => i < LABELS_SHOW || UI.labels.has(x))).map(x => h('button', { key: x, type: 'button', 'aria-pressed': UI.labels.has(x) ? 'true' : 'false', style: chipOf(UI.labels.has(x)), ...ring, onClick: toggle(UI.labels, x) }, x === '' ? w('No label') : x, h('span', { style: { ...muted, fontSize: '0.72rem', marginInlineStart: '0.35rem' } }, count.get(x)))) : null,
+        offered && names.length > LABELS_SHOW ? btn(UI.open.has('labels') ? w('Show less') : w('Show all {n}', { n: names.length }), () => flip('labels'), 'allLabels', linkBtn) : null,
         offered && UI.labels.size ? btn(w('Clear'), redo(() => UI.labels.clear()), 'clear', linkBtn) : null,
         aging || UI.aging ? h('button', { type: 'button', 'aria-pressed': UI.aging ? 'true' : 'false', title: w('Waiting over {time}', { time: w('{n} days', { n: 1 }, '{n} day') }), style: chipOf(UI.aging), ...ring, onClick: redo(() => { UI.aging = !UI.aging }) }, w('Aging'), h('span', { style: { ...muted, fontSize: '0.72rem', marginInlineStart: '0.35rem' } }, aging)) : null)
     : null
@@ -2180,6 +2194,11 @@ function SquadPage() {
 }
 
 // Home: the console's Home without its composer, a block each; a block that fails says one quiet line and the others still show.
+// The brief shows three entries a section and cuts each at 160 characters until the section is opened.
+const LABELS_SHOW = 6
+const SCHED_SHOW = 8
+const BRIEF_SHOW = 3
+const BRIEF_CUT = 160
 const BRIEF_PARTS = { today: 'Today', priorities: 'Priorities', waiting: 'Waiting on you', blocked: 'Blocked', decide: 'Needs your decision', top: 'Top priorities', blockers: 'Blockers / failures' }
 const STATUS_WORD = { on_track: 'On track', needs_attention: 'Needs attention', at_risk: 'At risk' }
 const STATUS_WASH = { on_track: GREEN, needs_attention: ACC, at_risk: RED }
@@ -2191,7 +2210,7 @@ const listBox = { border: STROKE, borderRadius: '14px', background: CARD, overfl
 const quiet2 = { ...muted, margin: 0, fontSize: '0.875rem' }
 
 // What needs you, in the console's own six states (the lane unread, no count, tickets, only stuck missions, nothing). `go` opens the app's own Waiting page.
-function NeedsYou({ tk, err, w, t, go, sure, partial }) {
+function NeedsYou({ tk, err, w, t, go, sure, partial, tickets }) {
   const T = tk ? tk.total : 0
   const S = tk ? tk.stuck.total : 0
   const A = tk ? tk.asks : null
@@ -2208,7 +2227,7 @@ function NeedsYou({ tk, err, w, t, go, sure, partial }) {
       h('p', { role: 'status', dir: 'auto', style: { ...warn, ...wrap } }, t.tixError))
   }
 
-  const open = primary => h('button', { type: 'button', style: { ...button, flex: 'none', ...(primary ? { background: tint(PRIMARY, 10), borderColor: PRIMARY, fontWeight: 700 } : null) }, ...ring, onClick: go }, w('Open tickets →'))
+  const open = primary => h('button', { type: 'button', style: { ...button, flex: 'none', ...(primary ? { background: tint(PRIMARY, 10), borderColor: PRIMARY, fontWeight: 700 } : null) }, ...ring, onClick: tickets ? goTo(tickets) : go }, w('Open tickets →'))
   const many = (n, key, one) => w(key, { n }, one)
 
   if (!sure && !T && !S) {
@@ -2238,7 +2257,7 @@ function NeedsYou({ tk, err, w, t, go, sure, partial }) {
     h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '3.4rem', height: '3.4rem', borderRadius: '12px', background: CARD, boxShadow: `0 1px 3px ${tint(PRIMARY, 10)}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.4rem', fontWeight: 600, color: clear ? T3 : PRIMARY } }, tile),
     h('div', { style: flex('0.3rem', { flex: '1 1 16rem' }) },
       h('h2', { id: 'mc-needs', style: { margin: 0, fontSize: '1rem', fontWeight: 700 } }, head),
-      H > 0 && tile !== '?' ? h('span', { title: w(H === 1 ? '{n} marked high priority by its agent' : '{n} marked high priority by their agents', { n: H }), style: { ...high, alignSelf: 'flex-start' } }, w('{n} HIGH', { n: H })) : null,
+      H > 0 && tile !== '?' ? asLink(h('span', { title: w(H === 1 ? '{n} marked high priority by its agent' : '{n} marked high priority by their agents', { n: H }), style: { ...high, alignSelf: 'flex-start' } }, w('{n} HIGH', { n: H })), tickets, w('{n} HIGH', { n: H }), { alignSelf: 'flex-start', borderRadius: '5px' }) : null,
       h('p', { dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.83rem' } }, line)),
     act)
 }
@@ -2246,7 +2265,8 @@ function NeedsYou({ tk, err, w, t, go, sure, partial }) {
 // Today's schedule: the calendar's events and the open tasks, each in its own clock; a source that was not read is named beside the ones that were.
 function Schedule({ q, w, t, base }) {
   const d = q.data
-  const rows = d ? d.rows : []
+  const rows = d ? d.rows.slice(0, SCHED_SHOW) : []
+  const beyond = d ? d.more + d.rows.length - rows.length : 0
   let inner
 
   if (q.isError && !d) inner = [h('p', { key: 'e', role: 'status', style: quiet2 }, t.dayError)]
@@ -2257,11 +2277,11 @@ function Schedule({ q, w, t, base }) {
       ? inner.push(h('ul', { key: 'r', style: listBox }, rows.map((r, i) =>
           h('li', { key: i, style: { listStyle: 'none', display: 'grid', gridTemplateColumns: '4.75rem 1fr auto', gap: '1rem', padding: '0.85rem 1rem', borderBottom: i < rows.length - 1 ? STROKE : 0, alignItems: 'baseline' } },
             h('span', { style: { fontFamily: MONO, fontVariantNumeric: 'tabular-nums', fontWeight: 600, fontSize: '0.8rem' } }, r.clock || (r.id === 'calendar' ? w('all day') : '')),
-            h('span', { style: flex('0.1rem') }, h('span', { dir: 'auto', style: { ...wrap, fontSize: '0.9rem', fontWeight: 600 } }, r.title), [r.state ? w(r.state === 'past' ? 'overdue' : 'due today') : '', r.meta].filter(Boolean).length ? h('span', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.75rem' } }, [r.state ? w(r.state === 'past' ? 'overdue' : 'due today') : '', r.meta].filter(Boolean).join(' · ')) : null),
+            h('span', { style: flex('0.1rem') }, h('span', { dir: 'auto', title: r.title, style: { ...wrap, fontSize: '0.9rem', fontWeight: 600 } }, cut(r.title, 110)), [r.state ? w(r.state === 'past' ? 'overdue' : 'due today') : '', r.meta].filter(Boolean).length ? h('span', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.75rem' } }, [r.state ? w(r.state === 'past' ? 'overdue' : 'due today') : '', r.meta].filter(Boolean).join(' · ')) : null),
             h('span', { style: { ...pill, ...wash(r.id === 'calendar' ? GREEN : ACC, 16), letterSpacing: '0.04em', fontSize: '0.62rem' } }, r.id === 'calendar' ? t.srcCal : t.srcTask)))))
       : !d.gaps.length && !d.skipped && inner.push(h('p', { key: 'n', style: quiet2 }, w('Nothing is scheduled for today.')))
 
-    if (d.more) inner.push(h('p', { key: 'm', style: quiet2 }, t.moreT(d.more)))
+    if (beyond) inner.push(h('p', { key: 'm', style: quiet2 }, t.moreT(beyond)))
     if (d.skipped) inner.push(h('p', { key: 'k', role: 'status', style: warn }, t.daySkipped(d.skipped)))
     if (d.gaps.length) inner.push(h('p', { key: 'g', role: 'status', style: warn }, w('Not read: {reason}', { reason: d.gaps.join(', ') })))
     if (q.isError) inner.push(h('p', { key: 's', role: 'status', style: warn }, t.stale))
@@ -2287,7 +2307,7 @@ function Activity({ q, w, t, base }) {
       return h('li', { key: r.key, style: { listStyle: 'none', display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.15rem 1rem', padding: '0.85rem 1rem', borderBottom: i < d.rows.length - 1 ? STROKE : 0 } },
         h('p', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.9rem', flex: '1 1 16rem' } },
           r.who ? h('strong', null, cap1(r.who), ' ') : null, `${r.verb} `,
-          go ? h('button', { type: 'button', 'aria-label': w('Open the mission {thing}', { thing: r.thing }), style: { ...linkBtn, minHeight: 0, padding: 0, fontSize: '0.9rem', fontWeight: 400, color: PRIMARY, textAlign: 'start', whiteSpace: 'normal' }, ...ring, onClick: go }, r.thing) : r.thing),
+          go ? h('button', { type: 'button', 'aria-label': w('Open the mission {thing}', { thing: r.thing }), style: { ...linkBtn, minHeight: 0, padding: 0, fontSize: '0.9rem', fontWeight: 400, color: PRIMARY, textAlign: 'start', whiteSpace: 'normal' }, ...ring, onClick: go }, cut(r.thing, 90)) : cut(r.thing, 90)),
         h('p', { style: { ...muted, margin: 0, fontSize: '0.75rem', whiteSpace: 'nowrap' } }, r.at > 0 ? ago(t, r.at) : ''))
     }))]
     if (d.partial) inner.push(h('p', { key: 'pp', role: 'status', style: warn }, t.feedPartial))
@@ -2298,7 +2318,7 @@ function Activity({ q, w, t, base }) {
 }
 
 // The brief of the chief of staff: its status and age, and its parts as the console lists them (what the brief says, never what this page makes of it).
-function Brief({ q, w, t }) {
+function Brief({ q, w, t, base }) {
   const d = q.data
   let inner
 
@@ -2310,14 +2330,36 @@ function Brief({ q, w, t }) {
   else {
     // Older than a day and a bit: said so, and drawn quiet; the agent's words are quoted, never the page's own sentence.
     const old = d.at > 0 && Date.now() / 1000 - d.at > 93600
-    const wholeSays = i => (d.parts[i].items.length ? h('ul', { style: { margin: 0, paddingInlineStart: '1.15rem', display: 'grid', gap: '0.45rem' } }, d.parts[i].items.map((x, n) => h('li', { key: n, dir: 'auto', style: { ...wrap, fontSize: '0.84rem' } }, x.text, x.why ? h('span', { style: { ...muted, display: 'block', fontSize: '0.78rem' } }, x.why) : null))) : h('p', { style: { ...muted, margin: 0, fontSize: '0.84rem' } }, d.parts[i].k === 'waiting' ? w('nothing is waiting on you') : w('None reported.')))
+    // A section shows its first BRIEF_SHOW entries, each cut at BRIEF_CUT characters; "Show all n" opens the section in place (memory only) with the entries whole.
+    const wholeSays = i => {
+      const p = d.parts[i]
+      const k = `br:${p.k}`
+      const open = UI.open.has(k)
+      const list = open ? p.items : p.items.slice(0, BRIEF_SHOW)
+
+      if (!list.length) return h('p', { style: { ...muted, margin: 0, fontSize: '0.84rem' } }, p.k === 'waiting' ? w('nothing is waiting on you') : w('None reported.'))
+
+      return h('div', { style: flex('0.5rem') },
+        h('ul', { style: { margin: 0, paddingInlineStart: '1.1rem', display: 'grid', gap: '0.5rem' } }, list.map((x, n) => {
+          const full = open ? x.text : cut(x.text, BRIEF_CUT)
+          // The first entry of Today leads in bold up to its first semicolon or dot; the rest is quieter.
+          const at = p.k === 'today' && n === 0 ? full.search(/\(|;| · /) : -1
+
+          const into = x.go && base ? missionLink(base, x.go.board, x.go.task) : null
+
+          return h('li', { key: n, dir: 'auto', style: { ...wrap, fontSize: '0.84rem', lineHeight: 1.4 } },
+            asLink([at > 0 ? h('strong', { key: 's', style: { fontWeight: 600 } }, full.slice(0, at)) : full, at > 0 ? h('span', { key: 'r', style: { ...muted, fontSize: '0.8rem' } }, full.slice(at)) : null], into, full, {}),
+            x.why ? h('span', { style: { ...muted, display: 'block', fontSize: '0.76rem', lineHeight: 1.35 } }, open ? x.why : cut(x.why, BRIEF_CUT)) : null)
+        })),
+        p.items.length > BRIEF_SHOW ? btn(open ? w('Show less') : w('Show all {n}', { n: p.items.length }), () => flip(k), `m${i}`, { ...linkBtn, alignSelf: 'flex-start', minHeight: '1.6rem' }) : null)
+    }
 
     inner = [h('div', { key: 'c', style: { ...flex('0.75rem'), padding: '1rem 1.1rem', border: STROKE, borderRadius: '14px', background: CARD, opacity: old ? 0.85 : 1 } },
       h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' } },
         d.status ? h('span', { style: { ...pill, ...wash(STATUS_WASH[d.status], 16), border: `1px solid ${tint(STATUS_WASH[d.status], 50)}`, letterSpacing: 0, fontWeight: 600, padding: '0.12rem 0.45rem' } }, w(STATUS_WORD[d.status])) : null,
         h('span', { style: { ...muted, fontSize: '0.78rem' } }, d.at > 0 ? w('Generated\u0020') + ago(t, d.at) + (old ? ` · ${t.notToday}` : '') : t.noTime)),
-      h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 18rem), 1fr))', gap: '0.75rem' } }, d.parts.map((p, i) =>
-        h('section', { key: p.k, 'aria-label': w(BRIEF_PARTS[p.k]), style: { ...flex('0.45rem'), padding: '0.7rem', border: STROKE, borderRadius: '0.375rem', background: PANEL } },
+      h('div', { style: { columnWidth: '17.5rem', columnCount: 2, columnGap: '0.75rem' } }, d.parts.map((p, i) =>
+        h('section', { key: p.k, 'aria-label': w(BRIEF_PARTS[p.k]), style: { ...flex('0.45rem'), breakInside: 'avoid', marginBottom: '0.75rem', padding: '0.7rem', border: STROKE, borderRadius: '0.375rem', background: PANEL } },
           h('h3', { style: { margin: 0, fontSize: '0.85rem', fontWeight: 700 } }, w(BRIEF_PARTS[p.k])), wholeSays(i)))),
       d.next ? h('p', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.84rem' } }, h('strong', null, w('Recommended next action'), ': '), d.next) : null,
       d.unread ? h('p', { style: { ...muted, margin: 0, fontSize: '0.78rem' } }, w('Not read by the brief: {names}', { names: d.unread })) : null)]
@@ -2328,6 +2370,11 @@ function Brief({ q, w, t }) {
 
 function HomePage() {
   const t = useLang()
+  const scope = useScope()
+
+  useAnswerFlow()
+  useEffect(() => resetUI, [scope])
+
   const w = t.w
   const tickets = useTickets()
   const home = useHome()
@@ -2356,9 +2403,9 @@ function HomePage() {
 
   if (tk && !tk.owner) calm('ownerTix')
   else if (!tk && !err) body.push(h('p', { key: 'hl', role: 'status', style: quiet2 }, w('Reading the decision queue')))
-  else body.push(h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, w, t, go: () => host.navigate(PATH), sure, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
+  else body.push(h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, w, t, go: () => host.navigate(PATH), tickets: base ? screenLink(base, '#/tickets') : null, sure, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
 
-  body.push(h(Schedule, { key: 'sc', q: day, w, t, base }), h(Activity, { key: 'ac', q: feed, w, t, base }), h(Brief, { key: 'br', q: home, w, t }))
+  body.push(h(Schedule, { key: 'sc', q: day, w, t, base }), h(Activity, { key: 'ac', q: feed, w, t, base }), h(Brief, { key: 'br', q: home, w, t, base }))
   body.push(openBtn(base || null, t))
 
   return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '2.25rem 1.5rem' }) },
@@ -2417,7 +2464,9 @@ const paperCss = rows => {
     `${T} .portal-nav-wing-glyph{-webkit-mask-image:${fold}!important;mask-image:${fold}!important;mask-mode:alpha;mask-size:contain;mask-position:center;width:1rem;height:1rem;transform:translate(-50%,-50%)}`,
     `${icon.join(',')}{position:relative}`,
     `${icon.map(s => s + ">:not([data-slot='rail-alert'])").join(',')}{visibility:hidden}`,
-    `${icon.map(s => s + '::before').join(',')}{content:'';position:absolute;inset:0;background:currentColor;mask:center/contain no-repeat;-webkit-mask:center/contain no-repeat}`
+    `${icon.map(s => s + '::before').join(',')}{content:'';position:absolute;inset:0;background:currentColor;mask:center/contain no-repeat;-webkit-mask:center/contain no-repeat}`,
+    // Home is drawn first in its group, above the rows the app anchors before ours (Chats, Agents); visual order only, the tab order is the DOM's.
+    `${T} button.portal-nav-row[aria-label="${cssText(rows.home)}"]{order:-1}`
   ]
 
   keys.forEach((k, i) => rules.push(`${icon[i]}::before{-webkit-mask-image:${glyph(GLYPHS[k])};mask-image:${glyph(GLYPHS[k])}}`))
