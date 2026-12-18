@@ -1,16 +1,18 @@
-// page-version: 1.4.0 (raise with every change, or the app offers no update)
+// page-version: 1.5.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's first native page in the Hermes app: "Waiting for you".
 //
-// READ ONLY, on purpose. It lists the tickets that wait on you (M558) and the agents that have an approval or a question open in a
-// conversation this console started. It never answers: the answer goes through the console, which holds the passkey rule, the
-// wrong-conversation guard and the "may not have arrived" notice, and this file has no copy of them.
+// READ ONLY, with one narrow exception. It lists the tickets that wait on you (M558) and the agents that have an approval or a question open
+// in a conversation this console started. Approvals, decisions, access and actions are never answered here: they go through the console,
+// which holds the passkey rule. The exception (M574) is a FACT question, and only while the owner has unlocked "Answer from the Hermes app" in
+// the console's own settings: the page then shows the exact text, waits 8 seconds with an Undo, and sends it to the console's one door for that
+// (the block marked "answer-from-app" below holds every write this file can make). The console decides; this file never retries a send.
 //
 // Data: the console's own GET routes through ctx.rest and Hermes' `session.active_list` through host.request. Server and agent text is only
 // ever a React child; no innerHTML, no eval, no fetch, no import beyond the two the loader allows.
 
 // A namespace import: an older app missing an export gives `undefined`, where a named import would fail the whole load.
 import * as SDK from '@hermes/plugin-sdk'
-import { createElement as h, useEffect } from 'react'
+import { createElement as h, useEffect, useState } from 'react'
 
 // The installer renames this id in the copy.
 const ID = 'mission-control'
@@ -76,6 +78,39 @@ const STRINGS = {
     heads: {},
     awaiting: n => `${n} awaiting you`,
     answer: 'Open in Mission Control to answer',
+    ansLocked: 'Answering here is locked. Unlock it in Mission Control (account menu, Approval passkey, Answer from the Hermes app).',
+    ansCred: 'Never type passwords, keys or codes here. If it asks for one, open Mission Control.',
+    ansWhole: 'Show the whole question',
+    ansHideWhole: 'Hide the whole question',
+    ansPaused: 'Answering from the app is paused for a few minutes because the Discord confirmations could not be sent. Try again later, or answer in Mission Control.',
+    ansAgain: 'Write a new answer anyway',
+    ansLastOk: t => `Your answer to “${t}” was sent.`,
+    ansLastUnsure: t => `Your answer to “${t}” may not have been sent. Check it in Mission Control.`,
+    ansLastNo: t => `Your answer to “${t}” was not sent.`,
+    ansOpen: (time, n) => `Answering from the app is unlocked until ${time} (${n === 1 ? '1 answer' : `${n} answers`} left)`,
+    ansNone: 'No answers are left for now. Answer in Mission Control, or try again later.',
+    ansNeeds: 'This one needs you in Mission Control.',
+    ansLabel: 'Your answer',
+    ansCount: (n, max) => `${n} / ${max}`,
+    ansBad: list => `These characters cannot be sent: ${list}. Remove them to go on.`,
+    ansReview: 'Review answer',
+    ansTo: 'To',
+    ansAbout: 'About',
+    ansWritten: agent => `This goes to ${agent} as written. It is sent without your passkey while answering from the app is unlocked.`,
+    ansSend: 'Send',
+    ansEdit: 'Edit',
+    ansUndo: 'Undo',
+    ansHold: n => `Sending in ${n} s. Press Undo to stop it.`,
+    ansSending: 'Sending...',
+    ansSent: agent => `Sent. ${agent} will continue.`,
+    ansCancelled: 'Cancelled. Nothing was sent.',
+    ansClosed: 'Answering from the app is locked, so nothing was sent. Unlock it in Mission Control.',
+    ansDm: 'Could not send you the Discord confirmation, so nothing was sent. Answer in Mission Control instead.',
+    ansCtl: 'The answer contains characters that cannot be sent.',
+    ansLimit: 'Limit reached. Answering from the app is locked again.',
+    ansRefused: 'Mission Control did not accept this answer from the app. Answer in Mission Control instead.',
+    ansFail: 'Could not send. Answer in Mission Control.',
+    ansUnsure: 'No reply came back, so the answer may or may not have arrived. Check in Mission Control before sending it again.',
     moreA: n => `+${n} more on this ticket`,
     kinds: { decision: 'Decision', approval: 'Approval', fact: 'Fact to fill in', access: 'Access to grant', action: 'Action for you', question: 'Question' },
     squadTitle: 'Your squad',
@@ -151,6 +186,39 @@ const STRINGS = {
     heads: { 'Needs your input': 'Heeft jouw input nodig', 'Needs a capability it does not have': 'Heeft een mogelijkheid nodig die het niet heeft', 'Blocked by a transient failure': 'Geblokkeerd door een tijdelijke storing' },
     awaiting: n => `${n} wacht op jou`,
     answer: 'Open in Mission Control om te antwoorden',
+    ansLocked: 'Hier antwoorden is vergrendeld. Ontgrendel het in Mission Control (accountmenu, Passkey voor goedkeuring, Antwoorden vanuit de Hermes-app).',
+    ansCred: 'Typ hier nooit wachtwoorden, sleutels of codes. Als er om een gevraagd wordt, open dan Mission Control.',
+    ansWhole: 'Toon de hele vraag',
+    ansHideWhole: 'Verberg de hele vraag',
+    ansPaused: 'Antwoorden vanuit de app is een paar minuten gepauzeerd, omdat de Discord-bevestigingen niet verstuurd konden worden. Probeer het later opnieuw, of antwoord in Mission Control.',
+    ansAgain: 'Toch een nieuw antwoord schrijven',
+    ansLastOk: t => `Je antwoord op “${t}” is verstuurd.`,
+    ansLastUnsure: t => `Je antwoord op “${t}” is misschien niet verstuurd. Kijk in Mission Control na.`,
+    ansLastNo: t => `Je antwoord op “${t}” is niet verstuurd.`,
+    ansOpen: (time, n) => `Antwoorden vanuit de app is ontgrendeld tot ${time} (nog ${n === 1 ? '1 antwoord' : `${n} antwoorden`})`,
+    ansNone: 'Er zijn nu geen antwoorden meer over. Antwoord in Mission Control, of probeer het later opnieuw.',
+    ansNeeds: 'Hiervoor moet je in Mission Control zijn.',
+    ansLabel: 'Jouw antwoord',
+    ansCount: (n, max) => `${n} / ${max}`,
+    ansBad: list => `Deze tekens kunnen niet verstuurd worden: ${list}. Haal ze weg om door te gaan.`,
+    ansReview: 'Antwoord nakijken',
+    ansTo: 'Aan',
+    ansAbout: 'Over',
+    ansWritten: agent => `Dit gaat precies zo naar ${agent}. Het wordt zonder je passkey verstuurd zolang antwoorden vanuit de app is ontgrendeld.`,
+    ansSend: 'Versturen',
+    ansEdit: 'Aanpassen',
+    ansUndo: 'Ongedaan maken',
+    ansHold: n => `Verstuurt over ${n} s. Druk op Ongedaan maken om te stoppen.`,
+    ansSending: 'Versturen...',
+    ansSent: agent => `Verstuurd. ${agent} gaat verder.`,
+    ansCancelled: 'Geannuleerd. Er is niets verstuurd.',
+    ansClosed: 'Antwoorden vanuit de app is vergrendeld, dus er is niets verstuurd. Ontgrendel het in Mission Control.',
+    ansDm: 'De Discord-bevestiging kon niet naar je verstuurd worden, dus er is niets verstuurd. Antwoord in plaats daarvan in Mission Control.',
+    ansCtl: 'Het antwoord bevat tekens die niet verstuurd kunnen worden.',
+    ansLimit: 'Limiet bereikt. Antwoorden vanuit de app is weer vergrendeld.',
+    ansRefused: 'Mission Control nam dit antwoord vanuit de app niet aan. Antwoord in plaats daarvan in Mission Control.',
+    ansFail: 'Versturen is niet gelukt. Antwoord in Mission Control.',
+    ansUnsure: 'Er kwam geen antwoord terug, dus het antwoord is misschien wel of niet aangekomen. Kijk in Mission Control na voordat je het opnieuw verstuurt.',
     moreA: n => `+${n} meer op dit ticket`,
     kinds: { decision: 'Beslissing', approval: 'Goedkeuring', fact: 'Feit in te vullen', access: 'Toegang te geven', action: 'Actie voor jou', question: 'Vraag' },
     squadTitle: 'Team',
@@ -226,6 +294,39 @@ const STRINGS = {
     heads: { 'Needs your input': 'Attend votre saisie', 'Needs a capability it does not have': 'Il lui faut une capacité qu’il n’a pas', 'Blocked by a transient failure': 'Bloqué par une panne passagère' },
     awaiting: n => `${n} attend votre réponse`,
     answer: 'Ouvrir dans Mission Control pour répondre',
+    ansLocked: 'Répondre ici est verrouillé. Déverrouillez-le dans Mission Control (menu du compte, Clé d’accès pour l’approbation, Répondre depuis l’app Hermes).',
+    ansCred: 'N’écrivez jamais de mots de passe, de clés ou de codes ici. Si on vous en demande un, ouvrez Mission Control.',
+    ansWhole: 'Afficher toute la question',
+    ansHideWhole: 'Masquer toute la question',
+    ansPaused: 'Répondre depuis l’app est en pause pendant quelques minutes, car les confirmations Discord n’ont pas pu être envoyées. Réessayez plus tard, ou répondez dans Mission Control.',
+    ansAgain: 'Écrire quand même une nouvelle réponse',
+    ansLastOk: t => `Votre réponse à « ${t} » a été envoyée.`,
+    ansLastUnsure: t => `Votre réponse à « ${t} » n’a peut-être pas été envoyée. Vérifiez dans Mission Control.`,
+    ansLastNo: t => `Votre réponse à « ${t} » n’a pas été envoyée.`,
+    ansOpen: (time, n) => `Répondre depuis l\'app est déverrouillé jusqu\'à ${time} (${n === 1 ? '1 réponse restante' : `${n} réponses restantes`})`,
+    ansNone: 'Il ne reste plus de réponses pour le moment. Répondez dans Mission Control, ou réessayez plus tard.',
+    ansNeeds: 'Celle-ci demande votre présence dans Mission Control.',
+    ansLabel: 'Votre réponse',
+    ansCount: (n, max) => `${n} / ${max}`,
+    ansBad: list => `Ces caractères ne peuvent pas être envoyés : ${list}. Retirez-les pour continuer.`,
+    ansReview: 'Relire la réponse',
+    ansTo: 'À',
+    ansAbout: 'Sujet',
+    ansWritten: agent => `Ceci part chez ${agent} tel quel. C\'est envoyé sans votre passkey tant que répondre depuis l\'app est déverrouillé.`,
+    ansSend: 'Envoyer',
+    ansEdit: 'Modifier',
+    ansUndo: 'Annuler',
+    ansHold: n => `Envoi dans ${n} s. Appuyez sur Annuler pour l\'arrêter.`,
+    ansSending: 'Envoi...',
+    ansSent: agent => `Envoyé. ${agent} continue.`,
+    ansCancelled: 'Annulé. Rien n\'a été envoyé.',
+    ansClosed: 'Répondre depuis l\'app est verrouillé, donc rien n\'a été envoyé. Déverrouillez-le dans Mission Control.',
+    ansDm: 'La confirmation Discord n\'a pas pu vous être envoyée, donc rien n\'a été envoyé. Répondez plutôt dans Mission Control.',
+    ansCtl: 'La réponse contient des caractères qui ne peuvent pas être envoyés.',
+    ansLimit: 'Limite atteinte. Répondre depuis l\'app est de nouveau verrouillé.',
+    ansRefused: 'Mission Control n\'a pas accepté cette réponse depuis l\'app. Répondez plutôt dans Mission Control.',
+    ansFail: 'Envoi impossible. Répondez dans Mission Control.',
+    ansUnsure: 'Aucune réponse n\'est revenue, la réponse est peut-être arrivée ou non. Vérifiez dans Mission Control avant de la renvoyer.',
     moreA: n => `+${n} de plus sur ce ticket`,
     kinds: { decision: 'Décision', approval: 'Approbation', fact: 'Fait à renseigner', access: 'Accès à accorder', action: 'Action pour vous', question: 'Question' },
     squadTitle: 'Équipe',
@@ -300,9 +401,9 @@ let CTX = null
 
 const enc = encodeURIComponent
 // A hung request ends as a failed read, never as "Looking..." for ever.
-const within = promise =>
+const within = (promise, ms = LIMIT) =>
   new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timed out')), LIMIT)
+    const timer = setTimeout(() => reject(new Error('timed out')), ms)
 
     promise.then(
       v => (clearTimeout(timer), resolve(v)),
@@ -651,6 +752,12 @@ const cardOf = k => {
     what: d ? 'decision' : a && !q ? text(a.what).slice(0, MAX_LABEL) : '',
     said: cut(plain(d ? d.text : raw).split('\n').map(x => x.trim()).filter(Boolean).slice(0, 4).join('\n'), MAX_BODY),
     groups: d ? d.groups : [],
+    // The ask this card could be answered on from the app: the server's own test (type `fact`, not a proposal's, not a Triage card), and no options.
+    fact: factId(a, d),
+    // Looks like a question the owner could answer here (a fact, or a card filed as a question), whether or not it is one that may be.
+    like: Boolean(a && (a.type === 'fact' || q)),
+    // The whole question for the box's "show the whole question" (the card itself shows only its first lines).
+    full: factId(a, d) ? cut(raw, 2000) : '',
     extra: Math.max(0, open.length - 1)
   }
 }
@@ -886,7 +993,7 @@ const poll = () => {
   if (!STOP) {
     STOP = every(() => {
       if (queryClient && !(typeof document === 'object' && document.visibilityState === 'hidden')) {
-        for (const k of ['tickets', 'squad', 'home']) queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' }, { cancelRefetch: false })
+        for (const k of ['tickets', 'squad', 'home', 'answers']) queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' }, { cancelRefetch: false })
       }
     }, TIX_EVERY)
   }
@@ -994,10 +1101,347 @@ const tint = (c, n) => `color-mix(in srgb, ${c} ${n}%, transparent)`
 const flag = { ...chip, fontWeight: 600, color: PRIMARY, background: tint(ORANGE, 16), borderColor: ORANGE }
 const ring = { onFocus: e => { if (e.currentTarget.matches(':focus-visible')) e.currentTarget.style.outline = '2px solid var(--ui-accent, var(--ui-text-primary))' }, onBlur: e => { e.currentTarget.style.outline = '' } }
 
+// >>> answer-from-app (M574): every write this file can make is in this block, and nowhere else.
+// The console decides whether an answer is taken (the owner's unlock window, fact questions only, a Discord message to the owner first, 5 per 10 minutes);
+// this page only asks, and shows what it knows. It never retries a send, and it never sends after the page is gone.
+const MAX_ANS = 2000
+const HOLD = 8
+const SEND_LIMIT = 75000 // the console waits up to a minute for Hermes
+// The console's own list of what cannot be sent (control characters but tab, line feed and carriage return; invisible and bidi marks and overrides, tag characters).
+// A joiner (U+200D) and the variation selectors stay allowed: emoji need them. A lone surrogate half is refused too: it is no text.
+const UNSAFE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ud800-\udfff\ufff9-\ufffb\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u
+const LONE = /[\ud800-\udfff]/u
+// Drafts and the one answer being handled live here, in memory only: a refresh of the page's data cannot clear a draft, and nothing is stored.
+const ANS = { drafts: new Map(), flow: null, timer: null, subs: new Set(), seq: 0, last: null, focus: '', whole: new Set() }
+const tell = () => ANS.subs.forEach(f => f())
+const stopHold = () => {
+  if (ANS.timer) clearTimeout(ANS.timer)
+
+  ANS.timer = null
+}
+// The ask id when the page can be sure the console takes an answer to it from the app: type `fact` (the console's own list), not a proposal's, not a
+// Triage card (`answer_path`), no options; anything less sure is no box.
+const factId = (a, options) => (a && !options && a.type === 'fact' && a.source !== 'proposal' && a.answer_path === 'unblock' && typeof a.id === 'string' ? a.id : '')
+const chars = s => Array.from(s)
+const clip = s => (chars(s).length > MAX_ANS ? chars(s).slice(0, MAX_ANS).join('') : s)
+// What cannot be sent, as U+XXXX, each once: the owner is told which invisible character it is.
+const badIn = s => {
+  const out = []
+
+  for (const c of s) {
+    if (UNSAFE.test(c) || LONE.test(c)) {
+      const u = `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`
+
+      if (!out.includes(u)) out.push(u)
+    }
+  }
+
+  return out
+}
+const draftOf = id => ANS.drafts.get(id) || ''
+const busy = () => Boolean(ANS.flow && (ANS.flow.stage === 'hold' || ANS.flow.stage === 'sending'))
+const mine = id => Boolean(ANS.flow && ANS.flow.askId === id)
+const typed = (id, s) => {
+  ANS.drafts.set(id, clip(String(s)))
+  tell()
+}
+const sendable = s => Boolean(s.trim()) && !badIn(s).length
+// Stop whatever is held (never a send already on its way); `quiet` leaves no note behind.
+const cancelHold = (quiet, kind = 'cancelled') => {
+  stopHold()
+
+  if (ANS.flow && ANS.flow.stage === 'hold') {
+    ANS.flow = quiet ? null : { ...ANS.flow, stage: 'result', kind }
+    ANS.focus = 'result'
+  }
+
+  tell()
+}
+const reviewing = (askId, ticketId, agent, title) => {
+  const said = draftOf(askId)
+
+  if (busy() || !sendable(said)) return
+
+  // The text sent is the text shown: without the spaces and blank lines around it.
+  ANS.flow = { id: (ANS.seq += 1), askId, ticketId, agent, title, text: said.trim(), stage: 'review', left: HOLD }
+  ANS.last = null
+  ANS.focus = 'review'
+  tell()
+}
+const editing = () => {
+  if (ANS.flow && (ANS.flow.stage === 'review' || ANS.flow.stage === 'result')) {
+    ANS.flow = null
+    ANS.focus = 'box'
+  }
+
+  tell()
+}
+// After an answer that may have gone: the draft is written again only on purpose.
+const again = flow => {
+  ANS.drafts.set(flow.askId, flow.text)
+  ANS.flow = null
+  ANS.focus = 'box'
+  tell()
+}
+// The console's reply to a refused or failed send, in one of our own words (never its text).
+const failOf = err => {
+  const code = statusOf(err)
+  const said = String((isObj(err) && err.message) || err || '')
+  const named = (/app_answers_[a-z_]+|answer-control-characters/.exec(said) || [''])[0]
+
+  if (named === 'app_answers_dm_failed') return 'dm'
+  if (named === 'answer-control-characters') return 'ctl'
+  if (named === 'app_answers_unconfirmed') return 'unsure'
+  if (named === 'app_answers_attempts') return 'paused'
+  if (named === 'app_answers_rate_limit' || code === 429) return 'limit'
+  if (named === 'app_answers_closed') return 'closed'
+  if (named === 'app_answers_not_fact') return 'needs'
+  if (code === 403) return 'refused'
+  if (named === 'app_answers_failed') return 'fail'
+  if (!code || code >= 500) return 'unsure'
+
+  return 'fail'
+}
+const refresh = () => {
+  if (queryClient && queryClient.refetchQueries) {
+    for (const k of ['answers', 'tickets']) queryClient.refetchQueries({ queryKey: [ID, k] }, { cancelRefetch: false })
+  }
+}
+// The end of a send. `last` is what the page top tells when the card is no longer there to tell it.
+const finish = (flow, kind) => {
+  ANS.last = { askId: flow.askId, title: flow.title, kind }
+
+  if (ANS.flow && ANS.flow.id === flow.id) {
+    ANS.flow = { ...flow, stage: 'result', kind }
+    ANS.focus = 'result'
+  }
+
+  if (kind === 'ok' || kind === 'unsure') ANS.drafts.delete(flow.askId)
+  if (kind === 'closed') ANS.drafts.clear()
+
+  tell()
+  refresh()
+}
+// The one send, after the hold: the window is asked again first, so a window that closed during the hold stops it.
+async function fire(flow) {
+  ANS.flow = { ...flow, stage: 'sending' }
+  tell()
+
+  let state
+
+  try {
+    state = await get('/app-answers/status')
+  } catch (err) {
+    return ANS.flow && ANS.flow.id === flow.id ? finish(flow, 'closed') : undefined
+  }
+
+  if (!ANS.flow || ANS.flow.id !== flow.id) return
+
+  if (!isObj(state) || state.open !== true || !(Number(state.expires_at) * 1000 > Date.now())) return finish(flow, 'closed')
+
+  let kind
+
+  try {
+    const done = await within(CTX.rest(`/tickets/${enc(flow.ticketId)}/resolve-from-app`, { method: 'POST', body: { ask_id: flow.askId, answer: flow.text }, timeoutMs: SEND_LIMIT }), SEND_LIMIT)
+
+    kind = isObj(done) && done.resolved === true ? 'ok' : 'unsure'
+  } catch (err) {
+    kind = failOf(err)
+  }
+
+  finish(flow, kind)
+}
+const tick = flow => {
+  ANS.timer = setTimeout(() => {
+    ANS.timer = null
+
+    if (!ANS.flow || ANS.flow.id !== flow.id || ANS.flow.stage !== 'hold') return
+
+    const left = flow.left - 1
+
+    if (left > 0) {
+      ANS.flow = { ...flow, left }
+      tell()
+      tick(ANS.flow)
+    } else fire(flow)
+  }, 1000)
+}
+const sending = () => {
+  const flow = ANS.flow
+
+  if (!flow || flow.stage !== 'review') return
+
+  ANS.flow = { ...flow, stage: 'hold', left: HOLD }
+  ANS.focus = 'hold'
+  tell()
+  tick(ANS.flow)
+}
+// Whatever is held when the page goes away, or the person or connection changes, is cancelled: nothing is sent after the page is gone.
+const dropAll = () => {
+  stopHold()
+  ANS.flow = null
+  ANS.last = null
+  ANS.drafts.clear()
+  ANS.whole.clear()
+}
+const useAnswerFlow = () => {
+  const [, set] = useState(0)
+
+  useEffect(() => {
+    const f = () => set(n => n + 1)
+
+    ANS.subs.add(f)
+
+    return () => void ANS.subs.delete(f)
+  }, [])
+}
+// The page's own: it listens too (for the line at its top), and a new `scope` ends everything of the one before.
+const usePageAnswers = scope => {
+  const [, set] = useState(0)
+
+  useEffect(() => {
+    const f = () => set(n => n + 1)
+
+    ANS.last = null
+    ANS.subs.add(f)
+
+    return function leavePage() {
+      ANS.subs.delete(f)
+      dropAll()
+    }
+  }, [scope])
+}
+const hhmm = at => {
+  const d = new Date(at * 1000)
+
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+// GET /app-answers/status (owner only: 403 and 404 mean no answer UI at all). Anything else that fails throws: the page then says "locked".
+async function answersRead() {
+  let a
+
+  try {
+    a = await get('/app-answers/status')
+  } catch (err) {
+    if (statusOf(err) === 403 || statusOf(err) === 404) return { none: true }
+
+    throw err
+  }
+
+  if (!isObj(a) || typeof a.open !== 'boolean') throw new Error('the unlock state is not readable')
+
+  const r = isObj(a.remaining) ? a.remaining : {}
+  const left = [r.per_10_minutes, r.per_day].map(Number).filter(Number.isFinite)
+
+  return {
+    none: false,
+    app: a.this_request_is_the_app !== false,
+    open: a.open,
+    until: Number.isFinite(Number(a.expires_at)) ? Number(a.expires_at) : 0,
+    left: left.length ? Math.max(0, Math.floor(Math.min(...left))) : 0,
+    facts: Array.isArray(a.ask_types) && a.ask_types.includes('fact')
+  }
+}
+// The page's whole view of it: 'none' (no answer UI, quietly), 'locked', 'open'.
+const modeOf = q => {
+  if (!q || (!q.data && !q.isError)) return 'none'
+
+  if (q.isError) return 'locked'
+
+  const d = q.data
+
+  if (!isObj(d) || d.none || d.app === false || d.facts === false) return 'none'
+
+  return d.open && d.until * 1000 > Date.now() ? 'open' : 'locked'
+}
+const useAnswers = () => {
+  const scope = useScope()
+
+  useEffect(poll, [])
+
+  return useQuery({ queryKey: [ID, 'answers', scope], queryFn: answersRead, staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+}
+const small = { ...line, padding: '0.375rem 0.75rem', cursor: 'pointer' }
+const quiet = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }
+const failText = { fail: 'ansFail', unsure: 'ansUnsure', dm: 'ansDm', ctl: 'ansCtl', limit: 'ansLimit', paused: 'ansPaused', closed: 'ansClosed', needs: 'ansNeeds', refused: 'ansRefused', cancelled: 'ansCancelled' }
+// Focus follows the step, once: the element that was asked for (ANS.focus) takes it when it is drawn, and never again on a later redraw.
+const grab = want => el => {
+  if (el && ANS.focus === want) {
+    ANS.focus = ''
+
+    if (el.focus) el.focus()
+  }
+}
+const toggleWhole = id => {
+  if (!ANS.whole.delete(id)) ANS.whole.add(id)
+
+  tell()
+}
+// The answer box of one card whose ask is a fact, while the unlock is open. Everything typed is a React child or a value, never markup.
+function AnswerBox({ askId, ticketId, agent, title, full, go, t, left }) {
+  useAnswerFlow()
+  useEffect(() => () => {
+    if (mine(askId) && ANS.flow.stage === 'hold') cancelHold(true)
+    else if (mine(askId) && ANS.flow.stage !== 'sending') ANS.flow = null
+  }, [])
+
+  const said = draftOf(askId)
+  const flow = mine(askId) ? ANS.flow : null
+  const bad = badIn(said)
+  const stage = flow ? flow.stage : 'edit'
+  const open = ANS.whole.has(askId)
+  const note = { ...muted, fontSize: '0.8125rem' }
+
+  if (stage === 'review' || stage === 'hold' || stage === 'sending') {
+    return h('div', { style: flex('0.5rem') },
+      h('h4', { tabIndex: -1, ref: grab('review'), style: { ...bold, fontSize: '0.9375rem' } }, t.ansReview),
+      h('div', { style: note }, `${t.ansTo}: `, h('span', { dir: 'auto', style: wrap }, agent)),
+      h('div', { style: note }, `${t.ansAbout}: `, h('span', { dir: 'auto', style: wrap }, title || t.untitled)),
+      h('div', { style: { ...note, fontWeight: 600 } }, t.ansLabel),
+      h('pre', { dir: 'auto', style: { ...line, ...wrap, margin: 0, padding: '0.5rem 0.75rem', whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '0.875rem' } }, flow.text),
+      h('p', { style: { margin: 0, fontSize: '0.8125rem' } }, t.ansWritten(agent)),
+      stage === 'review'
+        ? h('div', { style: { display: 'flex', gap: '0.5rem' } },
+            h('button', { type: 'button', style: small, ...ring, onClick: sending }, t.ansSend),
+            h('button', { type: 'button', style: small, ...ring, onClick: editing }, t.ansEdit))
+        : stage === 'hold'
+          ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.75rem' } },
+              h('span', { 'aria-hidden': 'true', style: bold }, t.ansHold(flow.left)),
+              h('button', { type: 'button', ref: grab('hold'), style: small, ...ring, onClick: () => cancelHold(false) }, t.ansUndo))
+          : h('p', { role: 'status', style: { ...bold, fontSize: '0.875rem', margin: 0 } }, t.ansSending),
+      // Read out at the start and at 3 s only; the number above changes every second without a word.
+      h('span', { 'aria-live': 'polite', style: quiet }, stage === 'hold' && (flow.left === HOLD || flow.left === 3) ? t.ansHold(flow.left) : ''))
+  }
+
+  if (stage === 'result') {
+    const sure = flow.kind === 'unsure'
+
+    return h('div', { style: flex('0.375rem') },
+      h('p', { role: 'status', tabIndex: -1, ref: grab('result'), style: { ...(flow.kind === 'ok' ? bold : warn), margin: 0, fontSize: '0.875rem' } }, flow.kind === 'ok' ? t.ansSent(agent) : t[failText[flow.kind] || 'ansFail']),
+      flow.kind === 'ok' ? null
+        : sure
+          ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' } },
+              go ? h('button', { type: 'button', style: small, ...ring, onClick: go }, t.open) : null,
+              h('button', { type: 'button', style: { ...small, ...muted, fontSize: '0.75rem' }, ...ring, onClick: () => again(flow) }, t.ansAgain))
+          : h('button', { type: 'button', style: { ...small, alignSelf: 'flex-start' }, ...ring, onClick: editing }, t.ansEdit))
+  }
+
+  return h('div', { style: flex('0.375rem') },
+    h('button', { type: 'button', style: { ...small, alignSelf: 'flex-start', fontSize: '0.75rem' }, ...ring, onClick: () => toggleWhole(askId) }, open ? t.ansHideWhole : t.ansWhole),
+    open ? h('div', { dir: 'auto', style: { ...line, ...wrap, padding: '0.5rem 0.75rem', whiteSpace: 'pre-wrap', fontSize: '0.8125rem' } }, full) : null,
+    h('p', { style: { ...note, margin: 0, fontWeight: 600 } }, t.ansCred),
+    h('label', { style: { fontSize: '0.8125rem', fontWeight: 600 } }, t.ansLabel,
+      h('textarea', { dir: 'auto', rows: 3, value: said, ref: grab('box'), disabled: busy() || left < 1, onChange: e => typed(askId, e && e.target ? e.target.value : ''), style: { ...line, display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '0.25rem', padding: '0.5rem 0.75rem', font: 'inherit', fontWeight: 400, resize: 'vertical', background: 'transparent', color: 'inherit' } })),
+    h('div', { style: { ...muted, fontSize: '0.75rem' } }, t.ansCount(chars(said).length, MAX_ANS)),
+    bad.length ? h('p', { role: 'status', style: { ...warn, fontSize: '0.8125rem' } }, t.ansBad(bad.slice(0, 10).join(', ') + (bad.length > 10 ? ', ...' : ''))) : null,
+    h('button', { type: 'button', disabled: busy() || left < 1 || bad.length > 0 || !said.trim(), style: { ...small, alignSelf: 'flex-start' }, ...ring, onClick: () => reviewing(askId, ticketId, agent, title) }, t.ansReview))
+}
+// <<< answer-from-app
+
 // A ticket as the console's My Tickets draws it, read only: the agent's face, the name, HIGH, the project, who waits and how long, "n awaiting you"; then the
 // ask (the agent's own sentence on why, the kind and heading, its first lines, and a decision's options side by side with the recommended one marked).
 // Answering needs the passkey, so the one button hands over to the browser.
-function Card({ row, t, project, face, label, go }) {
+function Card({ row, t, project, face, label, go, ans }) {
   const c = row.card
   const own = (o, k) => Object.hasOwn(o, k) && o[k]
   const kind = own(t.kinds, c.kind)
@@ -1039,6 +1483,11 @@ function Card({ row, t, project, face, label, go }) {
                   o.rec ? h('span', { style: { flex: 'none', color: PRIMARY, background: tint(GREEN, 22), borderRadius: '0.25rem', padding: '0 0.375rem', fontSize: '0.6875rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' } }, t.rec) : null))))))
       : null,
     c.extra ? h('div', { style: { ...muted, fontSize: '0.8125rem' } }, t.moreA(c.extra)) : null,
+    // M574: a fact question can be answered here while the owner has unlocked it; everything else says it needs the console.
+    !ans || ans.mode !== 'open' ? null
+      : c.fact ? h(AnswerBox, { key: c.fact, askId: c.fact, ticketId: row.key, agent: name, title: row.title, full: c.full, go, t, left: ans.left })
+      : c.like ? h('p', { style: { ...muted, margin: 0, fontSize: '0.8125rem' } }, t.ansNeeds)
+      : null,
     go ? h('button', { type: 'button', style: { ...line, padding: '0.375rem 0.75rem', alignSelf: 'flex-start', cursor: 'pointer' }, ...ring, onClick: go }, t.answer) : null
   )
 }
@@ -1084,6 +1533,9 @@ function Page() {
   const t = useLang()
   const waiting = useWaiting()
   const tickets = useTickets()
+  const unlock = useAnswers()
+  const mode = modeOf(unlock)
+  usePageAnswers(useScope())
   const data = waiting.data
   const tk = tickets.data
   const rows = data && data.owner && !data.unknown ? data.rows : []
@@ -1096,7 +1548,20 @@ function Page() {
   const tStale = Boolean(tickets.isError || (tk && tk.partial))
   const url = (data && data.url) || (tk && tk.url)
   const note = noteIn(body, t, 'status')
+  const ans = { mode, left: mode === 'open' ? unlock.data.left : 0 }
   const both = Boolean(data && !data.owner && tk && !tk.owner)
+
+  // The unlock closing (or not being readable) drops every draft and cancels a held answer.
+  useEffect(() => {
+    if (mode !== 'open') {
+      ANS.drafts.clear()
+
+      if (ANS.flow && ANS.flow.stage !== 'sending') {
+        if (ANS.flow.stage === 'hold') cancelHold(true)
+        else editing()
+      }
+    }
+  }, [mode])
 
   // Every state says at least one sentence: loading, failed, refused, partial or all clear.
   if (waiting.isError && !data) note('error')
@@ -1110,6 +1575,11 @@ function Page() {
   else if (!tk.owner) both || note('ownerTix')
   else if (!nT && !nS && tStale) note(tickets.isError ? 'tixError' : 'tixPartial')
 
+  // A send that ended after its card was gone (answered elsewhere, or the list moved on) still says how it ended, once.
+  const lost = ANS.last && !tr.some(r => r.card && r.card.fact === ANS.last.askId) ? ANS.last : null
+
+  if (lost) body.push(h('p', { key: 'last', role: 'status', style: bold }, (lost.kind === 'ok' ? t.ansLastOk : lost.kind === 'unsure' ? t.ansLastUnsure : t.ansLastNo)(lost.title || t.untitled)))
+
   const count = []
   const lists = []
   const more = (k, n) => (n ? h('p', { key: k, style: muted }, (k === 'tm' ? t.moreT : t.more)(n)) : null)
@@ -1119,7 +1589,7 @@ function Page() {
       h('ul', { key: k + 'l', style: ul }, list.map(row => {
         const link = url && ticketLink(url, row.key)
 
-        if (row.card) return h(Card, { key: row.key, row, t, project: tk.projects && tk.projects.get(row.card.board), face: tk.faces && tk.faces.get(row.who), label: data && data.labels && data.labels.get(row.who), go: link ? () => CTX && CTX.os.openExternal(link) : null })
+        if (row.card) return h(Card, { key: row.key, row, t, project: tk.projects && tk.projects.get(row.card.board), face: tk.faces && tk.faces.get(row.who), label: data && data.labels && data.labels.get(row.who), go: link ? () => CTX && CTX.os.openExternal(link) : null, ans })
 
         return h(Row, {
           key: row.key,
@@ -1143,6 +1613,8 @@ function Page() {
     body.push(
       ...count,
       h('p', { key: 'hint', style: { ...muted, margin: 0 } }, t.hint),
+      mode === 'locked' && tr.some(r => r.card && r.card.fact) ? h('p', { key: 'locked', style: muted }, t.ansLocked) : null,
+      mode === 'open' ? h('p', { key: 'unlocked', role: 'status', style: bold }, unlock.data.left > 0 ? t.ansOpen(hhmm(unlock.data.until), unlock.data.left) : t.ansNone) : null,
       openBtn(url, t, 'noAddress'),
       stale || tStale ? h('p', { key: 'stale', role: 'status', style: warn }, t.stale) : null,
       ...lists
