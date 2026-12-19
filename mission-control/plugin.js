@@ -1,4 +1,4 @@
-// page-version: 1.11.0 (raise with every change, or the app offers no update)
+// page-version: 1.13.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home" and "Your squad".
 //
 // READ ONLY, with one narrow exception. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -19,9 +19,11 @@ import { createElement as h, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
+const PAGE_VERSION = '1.13.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
+const TICKET_PATH = `/${ID}-ticket`
 const SUFFIX = TAG ? ` (${TAG})` : ''
 // GET /tickets reads every board, so it is asked less often than the chat part.
 const TIX_EVERY = 120000
@@ -85,7 +87,7 @@ const STRINGS = {
     ansSent: agent => `Sent. ${agent} will continue.`,
     ansCancelled: 'Cancelled. Nothing was sent.',
     ansCtl: 'The answer contains characters that cannot be sent.',
-    ansLimit: 'Too many answers in a short time. Wait a few minutes, or answer in Mission Control.',
+    ansLimit: 'Limit reached. Answer in Mission Control with your passkey, or try again later.',
     ansRefused: 'Mission Control did not accept this answer. Answer in Mission Control instead.',
     ansFail: 'Could not send. Answer in Mission Control.',
     ansUnsure: 'No reply came back, so the answer may or may not have arrived. Check in Mission Control before sending it again.',
@@ -110,12 +112,16 @@ const STRINGS = {
     squadUnsure: 'Who is looking could not be read, so what is shown here may be incomplete.',
     squadYouChat: 'No group chats are shown to you.',
     squadNoAddr: 'Open Mission Control in your browser for more.',
+    pageVersion: v => `Mission Control page ${v}`,
     homeTitle: 'Home',
     homeBriefErr: 'The brief could not be read right now.',
     dayError: 'Today\'s schedule could not be read right now.',
     feedError: 'The recent activity could not be read right now.',
     notToday: 'not today\'s',
     noTime: 'time not recorded',
+    ticketGone: 'This ticket is no longer waiting on you.',
+    ticketNone: 'Open a ticket from Waiting for you.',
+    ticketTitle: 'Ticket',
     approveHere: 'Open in Mission Control to approve',
     srcCal: 'CALENDAR',
     srcTask: 'TASK',
@@ -181,7 +187,7 @@ const STRINGS = {
     ansSent: agent => `Verstuurd. ${agent} gaat verder.`,
     ansCancelled: 'Geannuleerd. Er is niets verstuurd.',
     ansCtl: 'Het antwoord bevat tekens die niet verstuurd kunnen worden.',
-    ansLimit: 'Te veel antwoorden in korte tijd. Wacht een paar minuten, of antwoord in Mission Control.',
+    ansLimit: 'Limiet bereikt. Antwoord in Mission Control met je passkey, of probeer later.',
     ansRefused: 'Mission Control nam dit antwoord niet aan. Antwoord in plaats daarvan in Mission Control.',
     ansFail: 'Versturen is niet gelukt. Antwoord in Mission Control.',
     ansUnsure: 'Er kwam geen antwoord terug, dus het antwoord is misschien wel of niet aangekomen. Kijk in Mission Control na voordat je het opnieuw verstuurt.',
@@ -206,12 +212,16 @@ const STRINGS = {
     squadUnsure: 'Wie er kijkt kon niet worden gelezen, dus wat hier staat kan onvolledig zijn.',
     squadYouChat: 'Er worden geen groepschats aan jou getoond.',
     squadNoAddr: 'Open Mission Control in je browser voor meer.',
+    pageVersion: v => `Mission Control-pagina ${v}`,
     homeTitle: 'Home',
     homeBriefErr: 'Het overzicht kon nu niet worden gelezen.',
     dayError: 'De planning van vandaag kon nu niet worden gelezen.',
     feedError: 'De recente activiteit kon nu niet worden gelezen.',
     notToday: 'niet van vandaag',
     noTime: 'tijd niet vastgelegd',
+    ticketGone: 'Dit ticket wacht niet meer op jou.',
+    ticketNone: 'Open een ticket vanuit Wacht op jou.',
+    ticketTitle: 'Ticket',
     approveHere: 'Open in Mission Control om goed te keuren',
     srcCal: 'AGENDA',
     srcTask: 'TAAK',
@@ -277,7 +287,7 @@ const STRINGS = {
     ansSent: agent => `Envoyé. ${agent} continue.`,
     ansCancelled: 'Annulé. Rien n\'a été envoyé.',
     ansCtl: 'La réponse contient des caractères qui ne peuvent pas être envoyés.',
-    ansLimit: 'Trop de réponses en peu de temps. Attendez quelques minutes, ou répondez dans Mission Control.',
+    ansLimit: 'Limite atteinte. Répondez dans Mission Control avec votre passkey, ou réessayez.',
     ansRefused: 'Mission Control n\'a pas accepté cette réponse. Répondez plutôt dans Mission Control.',
     ansFail: 'Envoi impossible. Répondez dans Mission Control.',
     ansUnsure: 'Aucune réponse n\'est revenue, la réponse est peut-être arrivée ou non. Vérifiez dans Mission Control avant de la renvoyer.',
@@ -302,12 +312,16 @@ const STRINGS = {
     squadUnsure: "Impossible de lire qui consulte la page ; ce qui est affiché est peut-être incomplet.",
     squadYouChat: "Aucune discussion de groupe ne vous est montrée.",
     squadNoAddr: "Ouvrez Mission Control dans votre navigateur.",
+    pageVersion: v => `Page Mission Control ${v}`,
     homeTitle: 'Accueil',
     homeBriefErr: 'Impossible de lire le point pour le moment.',
     dayError: "La planification d’aujourd’hui n’a pas pu être lue pour le moment.",
     feedError: "L’activité récente n’a pas pu être lue pour le moment.",
     notToday: "pas celui d’aujourd’hui",
     noTime: 'heure non enregistrée',
+    ticketGone: 'Ce ticket n’attend plus votre réponse.',
+    ticketNone: 'Ouvrez un ticket depuis Attend votre réponse.',
+    ticketTitle: 'Ticket',
     approveHere: 'Ouvrir dans Mission Control pour approuver',
     srcCal: 'AGENDA',
     srcTask: 'TÂCHE',
@@ -1319,7 +1333,7 @@ const SEND_LIMIT = 75000 // the console waits up to a minute for Hermes
 const UNSAFE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ud800-\udfff\ufff9-\ufffb\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u
 const LONE = /[\ud800-\udfff]/u
 // Drafts and the one answer being handled live here, in memory only: a refresh of the page's data cannot clear a draft, and nothing is stored.
-const ANS = { gen: 0, drafts: new Map(), flow: null, timer: null, subs: new Set(), seq: 0, last: null, focus: '', whole: new Set() }
+const ANS = { gen: 0, drafts: new Map(), flow: null, timer: null, subs: new Set(), seq: 0, last: null, focus: '', whole: new Set(), scope: undefined }
 const tell = () => ANS.subs.forEach(f => f())
 const stopHold = () => {
   if (ANS.timer) clearTimeout(ANS.timer)
@@ -1415,9 +1429,13 @@ const refresh = () => {
 }
 // The end of a send. `last` is what the page top tells when the card is no longer there to tell it.
 const finish = (flow, kind) => {
-  if (flow.gen !== ANS.gen) return // the person or connection changed while it was on its way: nothing is written to the new one
+  if (flow.gen !== ANS.gen) {
+    refresh() // the person or connection changed while it was on its way: the list is read again, but nothing is written to the new one
 
-  ANS.last = { askId: flow.askId, title: flow.title, kind }
+    return
+  }
+
+  ANS.last = { askId: flow.askId, ticketId: flow.ticketId, title: flow.title, kind, seen: false }
 
   if (ANS.flow && ANS.flow.id === flow.id) {
     ANS.flow = { ...flow, stage: 'result', kind }
@@ -1491,19 +1509,33 @@ const useAnswerFlow = () => {
     return () => void ANS.subs.delete(f)
   }, [])
 }
-// The page's own: it listens too (for the line at its top), and a new `scope` ends everything of the one before.
+// Leaving a page (Back, the sidebar, the other page of the two): a hold or a review is cancelled and nothing is sent; a send already on its way cannot be taken
+// back, so it stays and ends on whichever page is open. Typed drafts, what is unfolded and the filters stay for the way back; a result already shown is cleared.
+const leave = () => {
+  stopHold()
+
+  if (!ANS.flow || ANS.flow.stage !== 'sending') ANS.flow = null
+  if (ANS.last && ANS.last.seen) ANS.last = null
+}
+// The page's own: it listens too (for the line at its top). A new `scope` (another person or connection) ends everything of the one before: answers, drafts,
+// the page's memory. Merely leaving ends only the hold or review.
 const usePageAnswers = scope => {
   const [, set] = useState(0)
 
   useEffect(() => {
     const f = () => set(n => n + 1)
 
-    ANS.last = null
+    if (ANS.scope !== undefined && ANS.scope !== scope) {
+      dropAll()
+      resetUI()
+    }
+
+    ANS.scope = scope
     ANS.subs.add(f)
 
     return function leavePage() {
       ANS.subs.delete(f)
-      dropAll()
+      leave()
     }
   }, [scope])
 }
@@ -1623,7 +1655,7 @@ const goTo = url => (url ? () => CTX && CTX.os.openExternal(url) : null)
 // address only through openExternal; with no address, no id or a failed address check it is the plain text it was.
 const underline = on => e => { e.currentTarget.style.textDecoration = on ? 'underline' : '' }
 const asLink = (kids, url, label, style) => (url
-  ? h('button', { type: 'button', 'aria-label': label, style: { background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', color: 'inherit', textAlign: 'start', cursor: 'pointer', overflowWrap: 'anywhere', minWidth: 0, ...style }, onFocus: e => { ring.onFocus(e); e.currentTarget.style.textDecoration = 'underline' }, onBlur: e => { ring.onBlur(e); e.currentTarget.style.textDecoration = '' }, onMouseEnter: underline(true), onMouseLeave: underline(false), onClick: goTo(url) }, kids)
+  ? h('button', { type: 'button', 'aria-label': label, style: { background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', color: 'inherit', textAlign: 'start', cursor: 'pointer', overflowWrap: 'anywhere', minWidth: 0, ...style }, onFocus: e => { ring.onFocus(e); e.currentTarget.style.textDecoration = 'underline' }, onBlur: e => { ring.onBlur(e); e.currentTarget.style.textDecoration = '' }, onMouseEnter: underline(true), onMouseLeave: underline(false), onClick: typeof url === 'function' ? url : goTo(url) }, kids)
   : kids)
 
 const bold = { fontWeight: 600, margin: 0 }
@@ -1666,6 +1698,7 @@ const flip = k => {
 }
 const resetUI = () => {
   UI.open.clear()
+  SEEN.clear()
   UI.shut.clear()
   UI.brief.clear()
   UI.labels.clear()
@@ -1782,9 +1815,38 @@ const spans = (line, k) => {
 const paras = (txt, k) => String(txt).split('\n').map((l, i) => h('p', { key: `${k}${i}`, style: { margin: 0, overflowWrap: 'anywhere' } }, ...spans(l, `${k}${i}`)))
 // A folded text: the first FOLD characters, "Read all (N characters)" for the rest, "Show less" to fold it again.
 const FOLD = 1800
-function Doc({ src, k, w, plainOnly }) {
+// The ticket page of the app: a route takes no parameter, so the ticket id travels in the route's query (`?id=`, encoded) and, set just before the app
+// navigates, in CUR (read first when the hash carries none). The id is only ever compared with the ids of the list, never used as a path.
+const CUR = { id: '' }
+const hashId = () => {
+  try {
+    const q = typeof window === 'object' && window && window.location ? String(window.location.hash).split('?')[1] : ''
+
+    return q ? Object.fromEntries(new URLSearchParams(q)).id || '' : ''
+  } catch (err) {
+    return ''
+  }
+}
+const openTicket = id => {
+  if (answering() || typeof id !== 'string' || !id) return
+
+  CUR.id = id
+  host.navigate(`${TICKET_PATH}?id=${enc(id)}`)
+}
+// The way into the app's own page for a ticket: none while an answer is in Review, held or on its way (leaving the page would drop it).
+// Focus goes to the page heading once, when the page opens on a ticket.
+const SEEN = new Set()
+const grabOnce = key => el => {
+  if (el && !SEEN.has(key)) {
+    SEEN.add(key)
+
+    if (el.focus) el.focus()
+  }
+}
+const ticketGo = id => (answering() || !id ? null : () => openTicket(id))
+function Doc({ src, k, w, plainOnly, all: whole }) {
   const all = chars(src)
-  const open = UI.open.has(k)
+  const open = whole || UI.open.has(k)
   const shown = open || all.length <= FOLD ? src : all.slice(0, FOLD).join('').trimEnd() + '…'
   let body
 
@@ -1796,7 +1858,7 @@ function Doc({ src, k, w, plainOnly }) {
 
   return h('div', { style: flex('0.4rem', { fontSize: '0.84rem', lineHeight: 1.55 }) },
     body || h('div', { dir: 'auto', style: BLOCK }, shown),
-    all.length > FOLD ? btn(open ? w('Show less') : w('Read all ({n} characters)', { n: all.length }), () => flip(k), 'fold', { ...button, alignSelf: 'flex-start', fontSize: '0.75rem' }) : null)
+    all.length > FOLD && !whole ? btn(open ? w('Show less') : w('Read all ({n} characters)', { n: all.length }), () => flip(k), 'fold', { ...button, alignSelf: 'flex-start', fontSize: '0.75rem' }) : null)
 }
 
 // The card's thread, read once when the briefing is opened (and again only after a failed read): the body, the agent's newest word, the files attached.
@@ -1805,6 +1867,22 @@ const LAST_CAP = 8000
 const OPERATOR = /^(dashboard|operator|user|mission-control)(\b|:|$)/i
 const RECORDED = /^(UNBLOCK|SCHEDULED|PARKED|DISCARDED|DISCARD)\s*:/
 const briefKey = (board, task) => `${board}:${task}`
+// At most three briefings are being read at once; the others wait, and a page that is left forgets those still waiting.
+const READ = { live: 0, wait: [] }
+const READ_AT_ONCE = 3
+const pump = () => {
+  while (READ.live < READ_AT_ONCE && READ.wait.length) {
+    const next = READ.wait.shift()
+
+    READ.live += 1
+    next[1]()
+  }
+}
+const dropQueue = () => {
+  for (const [key] of READ.wait) UI.brief.delete(key)
+
+  READ.wait = []
+}
 function readBrief(board, task) {
   const key = briefKey(board, task)
   const had = UI.brief.get(key)
@@ -1813,7 +1891,14 @@ function readBrief(board, task) {
 
   UI.brief.set(key, { s: 'load' })
   tell()
-
+  READ.wait.push([key, () => load(key, board, task)])
+  pump()
+}
+const loaded = () => {
+  READ.live = Math.max(0, READ.live - 1)
+  pump()
+}
+function load(key, board, task) {
   const q = board ? `?board=${enc(board)}` : ''
 
   get(`/kanban/tasks/${enc(task)}${q}`).then(r => {
@@ -1833,7 +1918,7 @@ function readBrief(board, task) {
   }, err => {
     UI.brief.set(key, { s: 'err', e: statusOf(err) })
     tell()
-  })
+  }).finally(loaded)
 }
 
 // The files a text names (the console's own paths: ~/output and the agents' workspaces), by name with the place under it; opening one is the console's.
@@ -1871,7 +1956,7 @@ function Files({ list, w }) {
 }
 
 // The briefing block of one ask: closed it is one button (nothing is read until it is pressed); open it holds the card's own words and the agent's last word.
-function Briefing({ c, t, w, name, go }) {
+function Briefing({ c, t, w, name, go, detail }) {
   const key = briefKey(c.board, c.task)
   const r = UI.brief.get(key)
   const body = r && r.s === 'ok' ? r : null
@@ -1884,7 +1969,7 @@ function Briefing({ c, t, w, name, go }) {
   else if (r.s === 'load') inner = h('p', { role: 'status', style: { ...muted, margin: 0, fontSize: '0.84rem' } }, w('Reading the briefing'))
   else if (r.s === 'err') inner = h('p', { role: 'status', style: { ...warn, fontSize: '0.84rem' } }, w('The briefing could not be read: {error}', { error: t.errCode(r.e) }), ' ', btn(w('Try again'), () => readBrief(c.board, c.task), 'again', { ...linkBtn, fontSize: '0.75rem' }))
   else if (!r.doc) inner = h('p', { style: { ...muted, margin: 0, fontSize: '0.84rem' } }, w('Nothing is written on this card beyond its title and the line above.'))
-  else inner = [h(Doc, { key: 'd', src: r.doc, k: `b:${key}`, w }), btn(w('Show less'), () => { UI.shut.add(key); tell() }, 'shut', { ...linkBtn, alignSelf: 'flex-start' })]
+  else inner = [h(Doc, { key: 'd', src: r.doc, k: `b:${key}`, w, all: detail }), btn(w('Show less'), () => { UI.shut.add(key); tell() }, 'shut', { ...linkBtn, alignSelf: 'flex-start' })]
 
   return h('div', { style: flex('0.5rem') },
     h('section', { 'aria-label': w('The briefing'), style: { ...line, borderRadius: '0.625rem', background: CARD, padding: '0.7rem 0.9rem', display: 'grid', gap: '0.4rem' } },
@@ -1892,7 +1977,7 @@ function Briefing({ c, t, w, name, go }) {
     body && !shut && body.last
       ? h('section', { 'aria-label': w("The agent's last word"), style: { ...line, borderRadius: '0.625rem', background: DEEP, padding: '0.7rem 0.9rem', display: 'grid', gap: '0.4rem' } },
           h('p', { dir: 'auto', style: microLabel }, [w("The agent's last word"), name, body.last.at > 0 ? ago(t, body.last.at) : ''].filter(Boolean).join(' · ')),
-          h(Doc, { src: body.last.text, k: `l:${key}`, w }))
+          h(Doc, { src: body.last.text, k: `l:${key}`, w, all: detail }))
       : null,
     h(Files, { list: filesOf([c.files, body && body.doc, body && body.last && body.last.text, ...(body ? body.files : [])], c.task, w), w }))
 }
@@ -1924,12 +2009,12 @@ async function discuss(profile, title, question, head, fallback) {
 
 // One ask of a ticket, drawn as the console's ask panel: the agent's own sentence on why, the kind, what it needs, its words, the briefing, the files it names,
 // how long it waits and its options. A fact or an option can be answered here; everything else is one button that opens the console.
-function Ask({ c, row, t, w, name, base, label }) {
+function Ask({ c, row, t, w, name, base, label, detail }) {
   const kind = Object.hasOwn(t.kinds, c.kind) && t.kinds[c.kind]
   const head = c.what === 'decision' ? w('Needs your decision') : Object.hasOwn(t.heads, c.what) ? t.heads[c.what] : c.what
   const opts = c.groups.length > 0
   const stripe = c.kind === 'approval' ? GREEN : c.kind === 'decision' ? ACC : c.kind === 'fact' ? BLUE : c.kind === 'access' ? RED : 'var(--ui-stroke-primary)'
-  const open = UI.open.has(`r:${c.id}`)
+  const open = detail || UI.open.has(`r:${c.id}`)
   const cap = 700
   const shown = open || chars(c.said).length <= cap ? c.said : chars(c.said).slice(0, cap).join('').trimEnd() + '…'
   const mission = missionLink(base, c.board, c.task)
@@ -1947,11 +2032,11 @@ function Ask({ c, row, t, w, name, base, label }) {
     head ? h('div', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '0.9rem' } }, head) : null,
     c.triage ? h('p', { role: 'note', dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.8rem' } }, c.triage) : null,
     shown ? h('div', { dir: 'auto', style: { ...flex('0.5rem'), ...wrap, fontSize: '0.84rem' } }, ...paras(shown, 'p')) : null,
-    shown !== c.said || open ? btn(open ? w('Show less') : w('Read all ({n} characters)', { n: chars(c.said).length }), () => flip(`r:${c.id}`), 'more', { ...button, alignSelf: 'flex-start', fontSize: '0.75rem' }) : null,
+    !detail && (shown !== c.said || open) ? btn(open ? w('Show less') : w('Read all ({n} characters)', { n: chars(c.said).length }), () => flip(`r:${c.id}`), 'more', { ...button, alignSelf: 'flex-start', fontSize: '0.75rem' }) : null,
     approval && c.payload.length ? h('section', { 'aria-label': c.action || w('The briefing'), style: { ...line, borderRadius: '0.625rem', background: CARD, padding: '0.7rem 0.9rem', display: 'grid', gap: '0.3rem' } },
       c.action ? h('p', { dir: 'auto', style: microLabel }, c.action) : null,
       c.payload.map(([k, v]) => h('div', { key: k, dir: 'auto', style: { ...wrap, display: 'flex', gap: '0.75rem', fontSize: '0.84rem' } }, h('span', { style: muted }, k), h('span', null, v)))) : null,
-    c.task && !approval ? h(Briefing, { c, t, w, name, go: here }) : null,
+    c.task && !approval ? h(Briefing, { c, t, w, name, go: here, detail }) : null,
     c.task && !approval ? null : h(Files, { list: filesOf([c.files], '', w), w }),
     wait.length ? h('div', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.74rem' } }, wait.join(' · ')) : null,
     opts ? h('p', { style: microLabel }, w('Your decision')) : null,
@@ -1987,22 +2072,22 @@ function Ask({ c, row, t, w, name, base, label }) {
 }
 
 // A ticket as the console's My Tickets draws it: a card with the agent's face, the title, HIGH, the project, who waits and how long, "n awaiting you", then one panel for each ask.
-function Card({ row, t, w, project, color, face, label, base }) {
+function Card({ row, t, w, project, color, face, label, base, detail }) {
   useAnswerFlow()
 
   const c = row.card
   const name = label || cap1(row.who)
   const wait = [name, row.at > 0 ? w('waiting {time}', { time: dur(t, Math.max(0, Date.now() / 1000 - row.at)) }) : ''].filter(Boolean).join(' · ')
-  const open = UI.open.has(`a:${row.key}`)
+  const open = detail || UI.open.has(`a:${row.key}`)
   const shown = open ? c.asks : c.asks.slice(0, 1)
   const n = c.goes || row.asks
 
   return h('li', { style: { ...flex('0.9rem'), listStyle: 'none', padding: `1.1rem ${GUTTER}`, border: STROKE, borderRadius: '1rem', background: CARD } },
     h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: '0.8rem', flexWrap: 'wrap', minWidth: 0 } },
-      asLink(h(Face, { who: row.who, name, src: face }), ticketLink(base, row.key), row.title || t.untitled, { flex: 'none', alignSelf: 'flex-start', borderRadius: '50%' }),
+      asLink(h(Face, { who: row.who, name, src: face }), detail ? null : ticketGo(row.key), row.title || t.untitled, { flex: 'none', alignSelf: 'flex-start', borderRadius: '50%' }),
       h('div', { style: flex('0.2rem', { flex: '1 1 14rem' }) },
         h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', minWidth: 0 } },
-          h('h2', { dir: 'auto', style: { ...wrap, margin: 0, fontWeight: 700, fontSize: '1.05rem' } }, asLink(row.title || t.untitled, ticketLink(base, row.key), row.title || t.untitled, { fontWeight: 700 })),
+          h(detail ? 'h1' : 'h2', { dir: 'auto', tabIndex: detail ? -1 : undefined, ref: detail ? grabOnce(row.key) : undefined, style: { ...wrap, margin: 0, fontWeight: 700, fontSize: detail ? '1.5rem' : '1.05rem', letterSpacing: detail ? '-0.02em' : undefined, outline: detail ? 'none' : undefined } }, asLink(row.title || t.untitled, detail ? null : ticketGo(row.key), row.title || t.untitled, { fontWeight: 700 })),
           c.high ? h('span', { style: high }, t.high) : null,
           project ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.25rem', ...muted, fontSize: '0.72rem', fontWeight: 500, minWidth: 0 } },
             h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '0.5rem', height: '0.5rem', borderRadius: '50%', background: color || toneOf(project) } }),
@@ -2010,8 +2095,8 @@ function Card({ row, t, w, project, color, face, label, base }) {
         wait ? h('div', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.78rem' } }, wait) : null,
         c.labels && c.labels.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, c.labels.slice(0, 4).concat(c.labels.length > 4 ? [`+${c.labels.length - 4}`] : []).map(x => h('span', { key: x, dir: 'auto', style: { ...pill, ...wash('var(--ui-text-primary)', 8), fontWeight: 500, letterSpacing: 0 } }, x))) : null),
       row.asks ? h('span', { style: { flex: 'none', padding: '0.25rem 0.6rem', borderRadius: '0.5rem', ...wash(ACC, 12), fontSize: '0.75rem', fontWeight: 700 } }, w('{n} awaiting you', { n: row.asks })) : null),
-    shown.map(a => h(Ask, { key: a.id, c: a, row, t, w, name, base, label })),
-    !open && c.asks.length > 1 ? btn(w('Show all {n}', { n: c.asks.length + c.more }), redo(() => UI.open.add(`a:${row.key}`)), 'asks', { ...button, alignSelf: 'flex-start' }) : null,
+    shown.map(a => h(Ask, { key: a.id, c: a, row, t, w, name, base, label, detail })),
+    !open && !detail && c.asks.length > 1 ? btn(w('Show all {n}', { n: c.asks.length + c.more }), redo(() => UI.open.add(`a:${row.key}`)), 'asks', { ...button, alignSelf: 'flex-start' }) : null,
     open && c.more ? h('div', { style: { ...muted, fontSize: '0.8rem' } }, t.askMore(c.more)) : null,
     n ? h('div', { style: { ...muted, fontSize: '0.75rem', fontVariantNumeric: 'tabular-nums' } }, w('{n} answers to go', { n }, '{n} answer to go')) : null,
     c.blocks ? h('div', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.72rem' } }, c.basis ? w('Blocks {n} ({bases})', { n: c.blocks, bases: c.basis }) : w('Blocks {n}', { n: c.blocks })) : null)
@@ -2096,7 +2181,6 @@ function Page() {
   const scope = useScope()
 
   usePageAnswers(scope)
-  useEffect(() => resetUI, [scope])
 
   const tk = tickets.data
   const tr = ok(tk) ? tk.rows : []
@@ -2117,6 +2201,7 @@ function Page() {
   // A send that ended after its card was gone (answered elsewhere, or the list moved on) still says how it ended, once.
   const lost = ANS.last && !tr.some(r => r.card && r.card.asks.some(a => (a.fact || a.pick) === ANS.last.askId)) ? ANS.last : null
 
+  if (lost) lost.seen = true
   if (lost) body.push(h('p', { key: 'last', role: 'status', style: bold }, (lost.kind === 'ok' ? t.ansLastOk : lost.kind === 'unsure' ? t.ansLastUnsure : t.ansLastNo)(lost.title || t.untitled)))
 
   if (tStale && (nT || nS)) body.push(h('p', { key: 'stale', role: 'status', style: warn }, t.stale))
@@ -2150,6 +2235,59 @@ function Page() {
   }
 
   return shell(w('Tickets waiting on you'), w('Each ticket is one thing an agent created and needs from you. A ticket can hold several asks; clear them and the agent continues.'), body, true, url ? btn(t.open, goTo(url), 'open') : null)
+}
+
+// One ticket on a page of its own: the same card as the Waiting page, every ask open and whole, the briefing read on open. The ticket comes from the same
+// tickets query as the list (a cold open reads it); the answer flow is the one block above, so one answer is in flight at most, whichever page it started on.
+function TicketPage() {
+  const t = useLang()
+  const w = t.w
+  const tickets = useTickets()
+  const scope = useScope()
+
+  usePageAnswers(scope)
+  useAnswerFlow()
+
+  const id = hashId() || CUR.id
+  const tk = tickets.data
+  const row = ok(tk) && id ? tk.rows.find(r => r.key === id) : null
+  // The send that just ended on this ticket, when its card is gone because the ticket left the list: the line says how it ended, once.
+  const lost = id && ANS.last && ANS.last.ticketId === id && !(row && row.card.asks.some(a => (a.fact || a.pick) === ANS.last.askId)) ? ANS.last : null
+  const body = []
+  const back = answering() ? null : () => host.navigate(PATH)
+  const backBtn = btn(`← ${t.title}`, back, 'back')
+
+  // The id was handed over once, by the click; after that the address is the only place it is read from.
+  useEffect(() => {
+    CUR.id = ''
+
+    return () => void dropQueue()
+  }, [])
+
+  // The briefing of every open ask is read once, when the page opens on the ticket (three at a time, the rest wait their turn).
+  useEffect(() => {
+    if (row) for (const a of row.card.asks) if (a.task && a.board) readBrief(a.board, a.task)
+  }, [row ? row.key : ''])
+
+  if (lost) lost.seen = true
+
+  if (tickets.isError && !tk) body.push(h('p', { key: 'e', role: 'status', style: muted }, t.tixError))
+  else if (!tk) body.push(h('p', { key: 'l', role: 'status', style: muted }, w('Reading the decision queue')))
+  else if (!tk.owner) body.push(h('p', { key: 'o', role: 'status', style: muted }, t.ownerTix))
+  else if (lost && !row) body.push(h('p', { key: 'last', role: 'status', style: bold }, (lost.kind === 'ok' ? t.ansLastOk : lost.kind === 'unsure' ? t.ansLastUnsure : t.ansLastNo)(lost.title || t.untitled)))
+  else if (!row) body.push(h('p', { key: 'g', role: 'status', style: bold }, id ? t.ticketGone : t.ticketNone))
+  else {
+    if (lost) body.push(h('p', { key: 'last', role: 'status', style: bold }, (lost.kind === 'ok' ? t.ansLastOk : lost.kind === 'unsure' ? t.ansLastUnsure : t.ansLastNo)(lost.title || t.untitled)))
+
+    if (tickets.isError || tk.partial) body.push(h('p', { key: 's', role: 'status', style: warn }, t.stale))
+
+    if (!tk.url) body.push(h('p', { key: 'a', role: 'status', style: muted }, t.noAddress))
+
+    body.push(h('ul', { key: 'c', style: flex('0.75rem', { margin: 0, padding: 0 }) }, h(Card, { row, t, w, project: tk.projects && tk.projects.get(row.card.board), color: tk.colors && tk.colors.get(row.card.board), face: tk.faces && tk.faces.get(row.who), label: (tk.names && tk.names.get(row.who)) || '', base: tk.url || '', detail: true })))
+  }
+
+  return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '1.5rem clamp(0.5rem, 3vw, 1.5rem)' }) },
+    h('div', { style: flex('1rem', { width: '100%', maxWidth: '84rem', marginInline: 'auto' }) }, h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' } }, backBtn), ...body))
 }
 
 function SquadPage() {
@@ -2210,7 +2348,7 @@ const listBox = { border: STROKE, borderRadius: '14px', background: CARD, overfl
 const quiet2 = { ...muted, margin: 0, fontSize: '0.875rem' }
 
 // What needs you, in the console's own six states (the lane unread, no count, tickets, only stuck missions, nothing). `go` opens the app's own Waiting page.
-function NeedsYou({ tk, err, w, t, go, sure, partial, tickets }) {
+function NeedsYou({ tk, err, w, t, go, sure, partial }) {
   const T = tk ? tk.total : 0
   const S = tk ? tk.stuck.total : 0
   const A = tk ? tk.asks : null
@@ -2227,7 +2365,7 @@ function NeedsYou({ tk, err, w, t, go, sure, partial, tickets }) {
       h('p', { role: 'status', dir: 'auto', style: { ...warn, ...wrap } }, t.tixError))
   }
 
-  const open = primary => h('button', { type: 'button', style: { ...button, flex: 'none', ...(primary ? { background: tint(PRIMARY, 10), borderColor: PRIMARY, fontWeight: 700 } : null) }, ...ring, onClick: tickets ? goTo(tickets) : go }, w('Open tickets →'))
+  const open = primary => h('button', { type: 'button', style: { ...button, flex: 'none', ...(primary ? { background: tint(PRIMARY, 10), borderColor: PRIMARY, fontWeight: 700 } : null) }, ...ring, onClick: go }, w('Open tickets →'))
   const many = (n, key, one) => w(key, { n }, one)
 
   if (!sure && !T && !S) {
@@ -2257,7 +2395,7 @@ function NeedsYou({ tk, err, w, t, go, sure, partial, tickets }) {
     h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '3.4rem', height: '3.4rem', borderRadius: '12px', background: CARD, boxShadow: `0 1px 3px ${tint(PRIMARY, 10)}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.4rem', fontWeight: 600, color: clear ? T3 : PRIMARY } }, tile),
     h('div', { style: flex('0.3rem', { flex: '1 1 16rem' }) },
       h('h2', { id: 'mc-needs', style: { margin: 0, fontSize: '1rem', fontWeight: 700 } }, head),
-      H > 0 && tile !== '?' ? asLink(h('span', { title: w(H === 1 ? '{n} marked high priority by its agent' : '{n} marked high priority by their agents', { n: H }), style: { ...high, alignSelf: 'flex-start' } }, w('{n} HIGH', { n: H })), tickets, w('{n} HIGH', { n: H }), { alignSelf: 'flex-start', borderRadius: '5px' }) : null,
+      H > 0 && tile !== '?' ? asLink(h('span', { title: w(H === 1 ? '{n} marked high priority by its agent' : '{n} marked high priority by their agents', { n: H }), style: { ...high, alignSelf: 'flex-start' } }, w('{n} HIGH', { n: H })), go, w('{n} HIGH', { n: H }), { alignSelf: 'flex-start', borderRadius: '5px' }) : null,
       h('p', { dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.83rem' } }, line)),
     act)
 }
@@ -2318,7 +2456,14 @@ function Activity({ q, w, t, base }) {
 }
 
 // The brief of the chief of staff: its status and age, and its parts as the console lists them (what the brief says, never what this page makes of it).
-function Brief({ q, w, t, base }) {
+// A waiting entry of the brief names a board and a task; it opens the ticket of the list that carries that task (the id the Waiting page uses, as the console made it),
+// and is plain text when no ticket of the list does: a guessed id is never opened.
+const waitingKey = (rows, go) => {
+  const hit = rows.find(r => r.key === `ticket:kanban:${go.board}:${go.task}` || (r.card && r.card.board === go.board && r.card.asks.some(a => a.task === go.task)))
+
+  return hit ? hit.key : ''
+}
+function Brief({ q, w, t, base, rows }) {
   const d = q.data
   let inner
 
@@ -2345,7 +2490,8 @@ function Brief({ q, w, t, base }) {
           // The first entry of Today leads in bold up to its first semicolon or dot; the rest is quieter.
           const at = p.k === 'today' && n === 0 ? full.search(/\(|;| · /) : -1
 
-          const into = x.go && base ? missionLink(base, x.go.board, x.go.task) : null
+          // A waiting entry names a ticket (opened in the app); a blocked or other entry names a mission (opened in the console).
+          const into = !x.go ? null : p.k === 'waiting' ? ticketGo(waitingKey(rows, x.go)) : base ? missionLink(base, x.go.board, x.go.task) : null
 
           return h('li', { key: n, dir: 'auto', style: { ...wrap, fontSize: '0.84rem', lineHeight: 1.4 } },
             asLink([at > 0 ? h('strong', { key: 's', style: { fontWeight: 600 } }, full.slice(0, at)) : full, at > 0 ? h('span', { key: 'r', style: { ...muted, fontSize: '0.8rem' } }, full.slice(at)) : null], into, full, {}),
@@ -2403,10 +2549,10 @@ function HomePage() {
 
   if (tk && !tk.owner) calm('ownerTix')
   else if (!tk && !err) body.push(h('p', { key: 'hl', role: 'status', style: quiet2 }, w('Reading the decision queue')))
-  else body.push(h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, w, t, go: () => host.navigate(PATH), tickets: base ? screenLink(base, '#/tickets') : null, sure, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
+  else body.push(h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, w, t, go: () => host.navigate(PATH), sure, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
 
-  body.push(h(Schedule, { key: 'sc', q: day, w, t, base }), h(Activity, { key: 'ac', q: feed, w, t, base }), h(Brief, { key: 'br', q: home, w, t, base }))
-  body.push(openBtn(base || null, t))
+  body.push(h(Schedule, { key: 'sc', q: day, w, t, base }), h(Activity, { key: 'ac', q: feed, w, t, base }), h(Brief, { key: 'br', q: home, w, t, base, rows: okT ? tk.rows : [] }))
+  body.push(openBtn(base || null, t), h('p', { key: 'pv', style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.pageVersion(PAGE_VERSION)))
 
   return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '2.25rem 1.5rem' }) },
     h('div', { style: flex('1.25rem', { width: '100%', maxWidth: '84rem', marginInline: 'auto' }) },
@@ -2499,6 +2645,8 @@ export default {
 
     if (typeof useQuery === 'function' && ROUTES_AREA) {
       attempt(() => ctx.register({ id: 'page', area: ROUTES_AREA, title: STRINGS[browserLang()].title + SUFFIX, data: { path: PATH }, render: () => h(Page, null) }))
+
+      attempt(() => ctx.register({ id: 'ticket-page', area: ROUTES_AREA, title: STRINGS[browserLang()].ticketTitle + SUFFIX, data: { path: TICKET_PATH }, render: () => h(TicketPage, null) }))
 
       attempt(() => ctx.register({ id: 'home-page', area: ROUTES_AREA, title: STRINGS[browserLang()].homeTitle + SUFFIX, data: { path: HOME_PATH }, render: () => h(HomePage, null) }))
 
