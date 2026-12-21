@@ -1,4 +1,4 @@
-// page-version: 1.13.0 (raise with every change, or the app offers no update)
+// page-version: 1.13.1 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home" and "Your squad".
 //
 // READ ONLY, with one narrow exception. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -19,7 +19,7 @@ import { createElement as h, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.13.0' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.13.1' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -115,6 +115,12 @@ const STRINGS = {
     pageVersion: v => `Mission Control page ${v}`,
     homeTitle: 'Home',
     homeBriefErr: 'The brief could not be read right now.',
+    details: 'Details',
+    noCause: 'no cause was given',
+    moreOne: 'More',
+    lessOne: 'Less',
+    showMore: n => `Show ${n} more`,
+    since: d => `since ${d}`,
     dayError: 'Today\'s schedule could not be read right now.',
     feedError: 'The recent activity could not be read right now.',
     notToday: 'not today\'s',
@@ -215,6 +221,12 @@ const STRINGS = {
     pageVersion: v => `Mission Control-pagina ${v}`,
     homeTitle: 'Home',
     homeBriefErr: 'Het overzicht kon nu niet worden gelezen.',
+    details: 'Details',
+    noCause: 'geen oorzaak opgegeven',
+    moreOne: 'Meer',
+    lessOne: 'Minder',
+    showMore: n => `Toon nog ${n}`,
+    since: d => `sinds ${d}`,
     dayError: 'De planning van vandaag kon nu niet worden gelezen.',
     feedError: 'De recente activiteit kon nu niet worden gelezen.',
     notToday: 'niet van vandaag',
@@ -315,6 +327,12 @@ const STRINGS = {
     pageVersion: v => `Page Mission Control ${v}`,
     homeTitle: 'Accueil',
     homeBriefErr: 'Impossible de lire le point pour le moment.',
+    details: 'Détails',
+    noCause: 'aucune cause indiquée',
+    moreOne: 'Plus',
+    lessOne: 'Moins',
+    showMore: n => `Afficher ${n} de plus`,
+    since: d => `depuis ${d}`,
     dayError: "La planification d’aujourd’hui n’a pas pu être lue pour le moment.",
     feedError: "L’activité récente n’a pas pu être lue pour le moment.",
     notToday: "pas celui d’aujourd’hui",
@@ -627,6 +645,20 @@ const statusOf = err => {
 
   return n > 0 ? n : Number((/(?:^|Error:\s*)(?:HTTP\s*)?(\d{3})\b/.exec(String((isObj(err) && err.message) || err || '')) || [])[1]) || 0
 }
+
+// Why a read failed, as one short plain line: the status (statusOf) and/or the error's own words, cut; anything token-like is blanked.
+const causeOf = (t, err) => {
+  const n = statusOf(err)
+  const raw = text(isObj(err) && typeof err.message === 'string' ? err.message : typeof err === 'string' ? err : '').replace(/[\u0000-\u001f\u007f]+/g, ' ')
+  const msg = cut(raw.replace(/(?:Bearer|Basic)\s+\S+|(?:token|key|secret|password|authorization)=\S+|[A-Za-z0-9_-]{32,}/gi, '…').replace(/\s+/g, ' ').trim(), 140)
+
+  return [n ? t.errCode(n) : '', msg].filter(Boolean).join(' · ') || t.noCause
+}
+// A "could not be read" line with the real cause folded under a small "Details" (never open by itself).
+const failed = (t, key, k, err, style) =>
+  h('div', { key, style: flex('0.2rem') },
+    h('p', { role: 'status', style: { ...(style || {}), margin: 0 } }, t[k]),
+    h('details', { style: { fontSize: '0.75rem', color: 'var(--ui-text-tertiary)' } }, h('summary', { style: { cursor: 'pointer' } }, t.details), h('span', { dir: 'auto', style: { overflowWrap: 'anywhere', display: 'block' } }, causeOf(t, err))))
 
 // The console's address, only if it is a plain http(s) address with no user name or password in it.
 const safeUrl = found => {
@@ -1087,7 +1119,14 @@ const lineGo = x => {
 
   return ev && board ? { board: text(board).slice(0, 100), task: text(ev.id).slice(0, 200) } : null
 }
-const lines = v => (Array.isArray(v) ? v : []).slice(0, 8).map(x => (isObj(x) ? { text: cut(text(x.text || x.summary).trim(), MAX_TEXT), why: cut(text(x.reason).trim(), MAX_TEXT), go: lineGo(x) } : null)).filter(x => x && x.text)
+// A waiting entry carries its card's title, board, agent and the day it has waited since; any other line names its source ("kanban:<board>" is the board).
+const metaOf = x => {
+  const src = /^kanban:(.+)$/.exec(text(x.source))
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(text(x.open_since)) ? text(x.open_since) : ''
+
+  return { title: cut(text(x.title).trim(), MAX_LABEL), board: text(x.board).trim().slice(0, 60) || (src ? src[1].slice(0, 60) : ''), agent: text(x.agent).trim().slice(0, 60), since: day }
+}
+const lines = v => (Array.isArray(v) ? v : []).slice(0, BRIEF_MAX).map(x => (isObj(x) ? { text: cut(text(x.text || x.summary).trim(), MAX_TEXT), why: cut(text(x.reason).trim(), MAX_TEXT), go: lineGo(x), ...metaOf(x) } : null)).filter(x => x && x.text)
 async function homeRead() {
   const one = p => get(p).then(v => ({ v }), e => ({ e }))
   const [b, s] = await Promise.all([one('/brief/latest'), one('/brief')])
@@ -1108,6 +1147,7 @@ async function homeRead() {
   return {
     owner: true,
     got: b.e ? 'failed' : p ? 'ok' : 'none',
+    cause: b.e || null,
     parts: parts.map(([k, v]) => ({ k, items: lines(v) })),
     next: p && !two ? cut(text(p.recommended_next_action).trim(), MAX_TEXT) : '',
     unread: p && two && Array.isArray(p.not_read_by_the_brief) ? p.not_read_by_the_brief.map(x => text(x).slice(0, 60)).filter(Boolean).slice(0, 8).join(', ') : '',
@@ -2271,7 +2311,7 @@ function TicketPage() {
 
   if (lost) lost.seen = true
 
-  if (tickets.isError && !tk) body.push(h('p', { key: 'e', role: 'status', style: muted }, t.tixError))
+  if (tickets.isError && !tk) body.push(failed(t, 'e', 'tixError', tickets.error, muted))
   else if (!tk) body.push(h('p', { key: 'l', role: 'status', style: muted }, w('Reading the decision queue')))
   else if (!tk.owner) body.push(h('p', { key: 'o', role: 'status', style: muted }, t.ownerTix))
   else if (lost && !row) body.push(h('p', { key: 'last', role: 'status', style: bold }, (lost.kind === 'ok' ? t.ansLastOk : lost.kind === 'unsure' ? t.ansLastUnsure : t.ansLastNo)(lost.title || t.untitled)))
@@ -2336,7 +2376,8 @@ function SquadPage() {
 const LABELS_SHOW = 6
 const SCHED_SHOW = 8
 const BRIEF_SHOW = 3
-const BRIEF_CUT = 160
+const BRIEF_TITLE = 90
+const BRIEF_MAX = 8
 const BRIEF_PARTS = { today: 'Today', priorities: 'Priorities', waiting: 'Waiting on you', blocked: 'Blocked', decide: 'Needs your decision', top: 'Top priorities', blockers: 'Blockers / failures' }
 const STATUS_WORD = { on_track: 'On track', needs_attention: 'Needs attention', at_risk: 'At risk' }
 const STATUS_WASH = { on_track: GREEN, needs_attention: ACC, at_risk: RED }
@@ -2348,7 +2389,7 @@ const listBox = { border: STROKE, borderRadius: '14px', background: CARD, overfl
 const quiet2 = { ...muted, margin: 0, fontSize: '0.875rem' }
 
 // What needs you, in the console's own six states (the lane unread, no count, tickets, only stuck missions, nothing). `go` opens the app's own Waiting page.
-function NeedsYou({ tk, err, w, t, go, sure, partial }) {
+function NeedsYou({ tk, err, cause, w, t, go, sure, partial }) {
   const T = tk ? tk.total : 0
   const S = tk ? tk.stuck.total : 0
   const A = tk ? tk.asks : null
@@ -2362,7 +2403,7 @@ function NeedsYou({ tk, err, w, t, go, sure, partial }) {
   if (err) {
     return h('section', { 'aria-labelledby': 'mc-needs', style: { ...flex('0.3rem'), padding: '1.1rem 1.25rem', border: STROKE, borderRadius: '14px', background: DEEP } },
       h('h2', { id: 'mc-needs', style: { margin: 0, fontSize: '1rem', fontWeight: 700 } }, w('Needs-you asks are unavailable')),
-      h('p', { role: 'status', dir: 'auto', style: { ...warn, ...wrap } }, t.tixError))
+      failed(t, 'e', 'tixError', cause, { ...warn, ...wrap }))
   }
 
   const open = primary => h('button', { type: 'button', style: { ...button, flex: 'none', ...(primary ? { background: tint(PRIMARY, 10), borderColor: PRIMARY, fontWeight: 700 } : null) }, ...ring, onClick: go }, w('Open tickets →'))
@@ -2407,7 +2448,7 @@ function Schedule({ q, w, t, base }) {
   const beyond = d ? d.more + d.rows.length - rows.length : 0
   let inner
 
-  if (q.isError && !d) inner = [h('p', { key: 'e', role: 'status', style: quiet2 }, t.dayError)]
+  if (q.isError && !d) inner = [failed(t, 'e', 'dayError', q.error, quiet2)]
   else if (!d) inner = [h('p', { key: 'l', role: 'status', style: quiet2 }, w('Reading the calendar and tasks'))]
   else {
     inner = []
@@ -2435,7 +2476,7 @@ function Activity({ q, w, t, base }) {
   const d = q.data
   let inner
 
-  if (q.isError && !d) inner = [h('p', { key: 'e', role: 'status', style: quiet2 }, t.feedError)]
+  if (q.isError && !d) inner = [failed(t, 'e', 'feedError', q.error, quiet2)]
   else if (!d) inner = [h('p', { key: 'l', role: 'status', style: quiet2 }, w('Reading the activity record'))]
   else if (!d.rows.length) inner = [h('p', { key: 'n', style: quiet2 }, d.partial ? t.feedPartial : t.feedNone)]
   else {
@@ -2467,46 +2508,54 @@ function Brief({ q, w, t, base, rows }) {
   const d = q.data
   let inner
 
-  if (q.isError && !d) inner = [h('p', { key: 'e', role: 'status', style: quiet2 }, t.homeBriefErr)]
+  if (q.isError && !d) inner = [failed(t, 'e', 'homeBriefErr', q.error, quiet2)]
   else if (!d) inner = [h('p', { key: 'l', role: 'status', style: quiet2 }, w('Reading the latest brief'))]
   else if (!d.owner) inner = [h('p', { key: 'o', role: 'status', style: quiet2 }, t.ownerTix)]
-  else if (d.got === 'failed') inner = [h('p', { key: 'f', role: 'status', style: quiet2 }, t.homeBriefErr)]
+  else if (d.got === 'failed') inner = [failed(t, 'f', 'homeBriefErr', d.cause, quiet2)]
   else if (d.got === 'none') inner = [h('p', { key: 'n', style: quiet2 }, w('No daily brief has been generated and ingested yet'))]
   else {
     // Older than a day and a bit: said so, and drawn quiet; the agent's words are quoted, never the page's own sentence.
     const old = d.at > 0 && Date.now() / 1000 - d.at > 93600
-    // A section shows its first BRIEF_SHOW entries, each cut at BRIEF_CUT characters; "Show all n" opens the section in place (memory only) with the entries whole.
+    // A section shows its first BRIEF_SHOW entries, one line each (the title, cut at BRIEF_TITLE); "Show n more" opens the section in place, "More" opens one entry
+    // (memory only) with its whole text and the agent's reason. Board, agent and day are small muted chips on a second line.
+    const chipLine = { ...muted, fontSize: '0.72rem', lineHeight: 1.3, display: 'flex', flexWrap: 'wrap', gap: '0.1rem 0.35rem' }
     const wholeSays = i => {
       const p = d.parts[i]
       const k = `br:${p.k}`
       const open = UI.open.has(k)
       const list = open ? p.items : p.items.slice(0, BRIEF_SHOW)
 
-      if (!list.length) return h('p', { style: { ...muted, margin: 0, fontSize: '0.84rem' } }, p.k === 'waiting' ? w('nothing is waiting on you') : w('None reported.'))
-
       return h('div', { style: flex('0.5rem') },
-        h('ul', { style: { margin: 0, paddingInlineStart: '1.1rem', display: 'grid', gap: '0.5rem' } }, list.map((x, n) => {
-          const full = open ? x.text : cut(x.text, BRIEF_CUT)
-          // The first entry of Today leads in bold up to its first semicolon or dot; the rest is quieter.
-          const at = p.k === 'today' && n === 0 ? full.search(/\(|;| · /) : -1
-
+        h('ul', { style: { margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: '0.65rem' } }, list.map((x, n) => {
+          const ek = `bre:${p.k}:${n}`
+          const wide = UI.open.has(ek)
+          const head = wide && !x.title ? x.text : cut(x.title || x.text, BRIEF_TITLE)
+          const folds = Boolean(x.why) || chars(x.title || x.text).length > BRIEF_TITLE || Boolean(x.title && x.text !== x.title)
           // A waiting entry names a ticket (opened in the app); a blocked or other entry names a mission (opened in the console).
           const into = !x.go ? null : p.k === 'waiting' ? ticketGo(waitingKey(rows, x.go)) : base ? missionLink(base, x.go.board, x.go.task) : null
+          const chips = [x.board, x.agent, x.since ? t.since(x.since) : ''].filter(Boolean)
 
-          return h('li', { key: n, dir: 'auto', style: { ...wrap, fontSize: '0.84rem', lineHeight: 1.4 } },
-            asLink([at > 0 ? h('strong', { key: 's', style: { fontWeight: 600 } }, full.slice(0, at)) : full, at > 0 ? h('span', { key: 'r', style: { ...muted, fontSize: '0.8rem' } }, full.slice(at)) : null], into, full, {}),
-            x.why ? h('span', { style: { ...muted, display: 'block', fontSize: '0.76rem', lineHeight: 1.35 } }, open ? x.why : cut(x.why, BRIEF_CUT)) : null)
+          return h('li', { key: n, dir: 'auto', style: { ...wrap, fontSize: '0.88rem', lineHeight: 1.4, display: 'grid', gap: '0.15rem' } },
+            h('span', { style: { fontWeight: 600 } }, asLink(head, into, x.text, {})),
+            chips.length ? h('span', { style: chipLine }, chips.map((c, j) => h('span', { key: j, style: { ...line, borderRadius: '999px', padding: '0 0.45rem', whiteSpace: 'nowrap' } }, c))) : null,
+            wide && x.title ? h('span', { style: { ...muted, fontSize: '0.82rem', display: 'block' } }, x.text) : null,
+            wide && x.why ? h('span', { style: { ...muted, fontSize: '0.76rem', display: 'block' } }, x.why) : null,
+            folds ? btn(wide ? t.lessOne : t.moreOne, () => flip(ek), `e${i}-${n}`, { ...linkBtn, alignSelf: 'flex-start', minHeight: '1.4rem', fontSize: '0.75rem' }) : null)
         })),
-        p.items.length > BRIEF_SHOW ? btn(open ? w('Show less') : w('Show all {n}', { n: p.items.length }), () => flip(k), `m${i}`, { ...linkBtn, alignSelf: 'flex-start', minHeight: '1.6rem' }) : null)
+        p.items.length > BRIEF_SHOW ? btn(open ? w('Show less') : t.showMore(p.items.length - BRIEF_SHOW), () => flip(k), `m${i}`, { ...linkBtn, alignSelf: 'flex-start', minHeight: '1.6rem' }) : null)
     }
+    // Empty sections are left out; when nothing is reported at all, one quiet line says so.
+    const shown = d.parts.map((p, i) => [p, i]).filter(([p]) => p.items.length)
 
     inner = [h('div', { key: 'c', style: { ...flex('0.75rem'), padding: '1rem 1.1rem', border: STROKE, borderRadius: '14px', background: CARD, opacity: old ? 0.85 : 1 } },
       h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' } },
         d.status ? h('span', { style: { ...pill, ...wash(STATUS_WASH[d.status], 16), border: `1px solid ${tint(STATUS_WASH[d.status], 50)}`, letterSpacing: 0, fontWeight: 600, padding: '0.12rem 0.45rem' } }, w(STATUS_WORD[d.status])) : null,
         h('span', { style: { ...muted, fontSize: '0.78rem' } }, d.at > 0 ? w('Generated\u0020') + ago(t, d.at) + (old ? ` · ${t.notToday}` : '') : t.noTime)),
-      h('div', { style: { columnWidth: '17.5rem', columnCount: 2, columnGap: '0.75rem' } }, d.parts.map((p, i) =>
-        h('section', { key: p.k, 'aria-label': w(BRIEF_PARTS[p.k]), style: { ...flex('0.45rem'), breakInside: 'avoid', marginBottom: '0.75rem', padding: '0.7rem', border: STROKE, borderRadius: '0.375rem', background: PANEL } },
-          h('h3', { style: { margin: 0, fontSize: '0.85rem', fontWeight: 700 } }, w(BRIEF_PARTS[p.k])), wholeSays(i)))),
+      shown.length
+        ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 28rem), 1fr))', gap: '0.75rem', alignItems: 'start' } }, shown.map(([p, i]) =>
+          h('section', { key: p.k, 'aria-label': w(BRIEF_PARTS[p.k]), style: { ...flex('0.55rem'), padding: '0.8rem 0.9rem', border: STROKE, borderRadius: '0.375rem', background: PANEL } },
+            h('h3', { style: { margin: 0, fontSize: '0.85rem', fontWeight: 700 } }, w(BRIEF_PARTS[p.k])), wholeSays(i))))
+        : h('p', { style: { ...muted, margin: 0, fontSize: '0.84rem' } }, w('None reported.')),
       d.next ? h('p', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.84rem' } }, h('strong', null, w('Recommended next action'), ': '), d.next) : null,
       d.unread ? h('p', { style: { ...muted, margin: 0, fontSize: '0.78rem' } }, w('Not read by the brief: {names}', { names: d.unread })) : null)]
   }
@@ -2549,7 +2598,7 @@ function HomePage() {
 
   if (tk && !tk.owner) calm('ownerTix')
   else if (!tk && !err) body.push(h('p', { key: 'hl', role: 'status', style: quiet2 }, w('Reading the decision queue')))
-  else body.push(h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, w, t, go: () => host.navigate(PATH), sure, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
+  else body.push(h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, cause: tickets.error, w, t, go: () => host.navigate(PATH), sure, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
 
   body.push(h(Schedule, { key: 'sc', q: day, w, t, base }), h(Activity, { key: 'ac', q: feed, w, t, base }), h(Brief, { key: 'br', q: home, w, t, base, rows: okT ? tk.rows : [] }))
   body.push(openBtn(base || null, t), h('p', { key: 'pv', style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.pageVersion(PAGE_VERSION)))
