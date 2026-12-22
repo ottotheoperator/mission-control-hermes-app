@@ -2,16 +2,17 @@
 
 The page half of Mission Control, for people who use the Hermes app against a Hermes host.
 
-- Adds pages for what is **Waiting for you** (with a page per ticket), **Home** and **Your squad**, a count in the status bar, and an optional **Mission Control paper** theme (Settings > Appearance; it is never switched on by itself).
+- Adds pages for what is **Waiting for you** (with a page per ticket), **Home**, **Your squad** and **Projects** (each project's Kanban board, and a page per card), a count in the status bar, and an optional **Mission Control paper** theme (Settings > Appearance; it is never switched on by itself).
 - It needs the **Mission Control** plugin installed on the Hermes host. Without it the pages say so.
 
 ## What it can change
 
-Almost everything it shows is read only. **It can send one kind of thing: your answer to a question marked as a fact question**, either your own words or one of the options the question offers. You see the exact text first, then have 8 seconds to undo.
+Most of what it shows is read only. It changes things in two ways, each only when you press a button:
 
-- These answers need **no passkey**. Be aware that the agent asking decides how its question is marked, so read it before you answer.
-- The console limits how many can be sent this way, records each one, and tells you by message when a message channel is set up.
-- Approvals, access requests, actions, proposals and moving cards are not done here. Each is a button that opens the console in your browser, where the usual passkey rules apply.
+- **Your answer to a question marked as a fact question**, in your own words or one of the options offered. You see the exact text first, then have 8 seconds to undo. These answers need **no passkey**. Be aware that the agent asking decides how its question is marked, so read it before you answer. The console limits how many can be sent this way, records each one, and tells you by message when a message channel is set up.
+- **The Projects board**: move a card (from its menu, or by dragging), edit it, assign it, set priority and labels, comment, archive or delete it (you confirm first and have 8 seconds to undo), and stage a new card, which you approve in Mission Control. The console decides each one with your normal sign-in and records it.
+
+Approvals, access requests, actions and proposals are not done here, and neither is any move or comment the console protects with your passkey. Each is a button that opens the console in your browser, where the usual passkey rules apply.
 
 "Discuss with" puts a draft in a new chat in the app. It is not sent until you send it.
 
@@ -24,7 +25,7 @@ Almost everything it shows is read only. **It can send one kind of thing: your a
 
 ## What it sends where
 
-It talks only to your own Mission Control console on your Hermes host, through the app's connection: it reads (GET requests) and, for an answer as described above, sends one POST. It contacts no other server.
+It talks only to your own Mission Control console on your Hermes host, through the app's connection: it reads (GET requests) and, for the changes described above, sends the console's ordinary write requests, one per button press and never on a timer. It contacts no other server.
 
 ## Updates
 
