@@ -1,6 +1,6 @@
 manifest_version: 2
 name: mission-control
-version: 1.13.1
+version: 1.15.0
 description: >-
   The Hermes app half of the Mission Control operator console: "Waiting for you", "Home" and "Your squad" pages, a count in the status bar, and an optional "Mission Control paper" theme. It reads from your console and can send your answers to fact questions (no passkey; limited and recorded). Other actions open the console in your browser. It needs the Mission Control plugin installed on the Hermes host.
 homepage: https://github.com/ottotheoperator/mission-control-hermes-app

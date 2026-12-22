@@ -1,5 +1,5 @@
-// page-version: 1.13.1 (raise with every change, or the app offers no update)
-// desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home" and "Your squad".
+// page-version: 1.15.0 (raise with every change, or the app offers no update)
+// desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with one narrow exception. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
 // the console's Home (greeting, what needs you, today's schedule, recent activity, the brief), from the console's own GET routes. Approvals, access,
@@ -7,7 +7,10 @@
 // passkey rule. The exception (M578) is a FACT question, or one option of a lettered decision (its code, such as A1): the page shows the exact text
 // or code, waits 8 seconds with an Undo, and sends it to the console's ordinary answer door with the owner's normal sign-in (the block marked
 // "answer-from-app" below holds every write this file can make). The console decides; this file never retries a send.
-//
+// "Projects" (M594, M595) shows the projects, each project's board and one card (GET /projects, /kanban/boards, /kanban/board, /kanban/tasks/{id}) and works them
+// like the console's board: move a card (a menu, or drag on a wide window), comment, assign, set the priority and labels, edit, archive, delete, stage a new card.
+// Each of those is one ordinary console route with the owner's sign-in, sent once after one click (the block marked "board-actions" holds them, and the allowed
+// list). What the console gates behind the passkey is never tried here: it is "Open in the console".
 // Data: the console's own GET routes through ctx.rest. Server and agent text (a briefing too) is only ever a React child; no innerHTML, no eval, no
 // fetch, no import beyond the two the loader allows. "Discuss with" starts a chat draft in the app and never sends it.
 
@@ -19,11 +22,14 @@ import { createElement as h, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.13.1' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.15.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
 const TICKET_PATH = `/${ID}-ticket`
+const PROJECTS_PATH = `/${ID}-projects`
+const PROJECT_PATH = `/${ID}-project`
+const CARD_PATH = `/${ID}-card`
 const SUFFIX = TAG ? ` (${TAG})` : ''
 // GET /tickets reads every board, so it is asked less often than the chat part.
 const TIX_EVERY = 120000
@@ -144,6 +150,136 @@ const STRINGS = {
     barTitle: (n, s) => `${n} tickets and ${s} stuck missions are waiting on you`,
     homeUnknown: 'Whether dispatch is paused is not known.',
     homePaused: 'Dispatch is paused: no new work is handed out.',
+    projectsTitle: 'Projects',
+    projectsIntro: 'Your projects and the Kanban board of each. Move cards, comment and add cards here; whatever needs your passkey opens in Mission Control.',
+    projectsLoading: 'Looking at the projects...',
+    projectsError: 'The projects could not be read right now. They will be tried again.',
+    projectsEmpty: 'There are no projects yet.',
+    projectsNoCards: 'The cards on the boards could not be read, so the boards and counts are missing.',
+    projectsPartial: 'Not every board could be read, so some cards may be missing.',
+    projectNone: 'Open a project from Projects.',
+    projectGone: 'This project could not be found.',
+    projectBoard: n => `Board: ${n}`,
+    projectNoBoard: 'This project has no board yet.',
+    boardEmpty: 'There are no cards on this board yet.',
+    colEmpty: 'Nothing here',
+    filterNone: 'No card matches the filters.',
+    filterAll: 'all',
+    filterAgent: 'Agent',
+    filterSearch: 'Search cards',
+    otherStates: n => `${n} cards in other states are not shown.`,
+    needsN: plural('1 needs you', '{n} need you'),
+    stuckN: plural('1 stuck', '{n} stuck'),
+    linksN: plural('1 link', '{n} links'),
+    cardTitle: 'Card',
+    cardUntitled: 'Card without a title',
+    cardBack: 'Board',
+    cardNone: 'Open a card from a board.',
+    cardGone: 'This card could not be found. It may have been moved or removed.',
+    cardError: 'The card could not be read right now.',
+    cardLoading: 'Reading the card...',
+    cardNoText: 'Nothing is written on this card.',
+    cardWaits: 'Waits on',
+    cardSubs: 'Sub-tasks',
+    openTicket: 'Open the ticket',
+    openConsole: 'Open in the console',
+    updatedAt: t => `Updated ${t}`,
+    laneSub: { backlog: 'Created; not started yet', needs: 'Paused; waiting on a call from you', flight: 'Missions your squad has picked up', done: 'Completed today' },
+    laneAll: 'Everything finished, newest first',
+    badgeQueued: 'Queued',
+    queuedFor: n => `Queued for ${n}`,
+    workingOn: 'Working on it',
+    noneToday: 'None finished today',
+    earlier: n => `Earlier: ${n} finished \u2192`,
+    showAllN: n => `Show all ${n} \u2192`,
+    onlyToday: 'Only today',
+    doneTodayWord: 'done today',
+    needYouWord: 'need you',
+    flaggedTitle: 'Hermes flagged',
+    projectAbout: 'About this project',
+    projectOverview: 'Overview',
+    projectKanban: 'Kanban',
+    baActions: 'Actions',
+    baActionsFor: n => `Actions for ${n}`,
+    baClose: 'Close',
+    baBack: 'Back',
+    baCancel: 'Cancel',
+    baDismiss: 'Dismiss',
+    baMoveTo: 'Move to',
+    baMv: { promote: 'Promote to Todo', ready: 'Mark ready', block: 'Block', review: 'Request review', complete: 'Complete', changes: 'Request changes', resume: 'Unblock', reopen: 'Reopen' },
+    baInConsole: 'in the console',
+    baGated: 'Moves that put a waiting or finished card back to work need your passkey, so they open in Mission Control.',
+    baSubAssign: 'Assign...',
+    baSubPrio: 'Priority',
+    baSubLabels: 'Labels...',
+    baSubEdit: 'Edit title and text...',
+    baSubComment: 'Comment...',
+    baSubArchive: 'Archive...',
+    baSubTrash: 'Delete...',
+    baAssignTo: 'Hand it to',
+    baAssign: 'Assign',
+    baRunningNo: 'A running card changes hands in Mission Control: its run has to be stopped first.',
+    baBlockedNo: 'Handing over a blocked card puts it back to work, which needs your passkey: do it in Mission Control.',
+    baPrio: { 0: 'Low', 1: 'Normal', 2: 'High', 3: 'Urgent' },
+    baLabelNone: 'No labels yet.',
+    baLabelAdd: 'Add labels',
+    baLabelHint: 'letters, digits, - and _; up to 12',
+    baLabelBad: x => `"${x}" is not a label: use letters, digits, dashes and underscores, starting with a letter or digit.`,
+    baRemove: x => `Remove label ${x}`,
+    baAdd: 'Add',
+    baEditReading: 'Reading the card...',
+    baEditFailed: 'The card could not be read, so nothing can be saved.',
+    baTitleLabel: 'Title',
+    baBodyLabel: 'Text',
+    baRefresh: 'Read the board again',
+    baBodyLong: n => `This text is longer than ${n} characters, so it is not edited here: use Mission Control. The title can still be changed.`,
+    baSave: 'Save',
+    baCommentLabel: 'Comment',
+    baSend: 'Send comment',
+    baUnblockWord: 'A comment that starts with UNBLOCK: puts a waiting card back to work. That is answered in Mission Control.',
+    baConfirmBlock: n => `Block "${n}"?`,
+    baBlockWarn: 'Getting it out of Blocked again takes your passkey, in Mission Control.',
+    baArchive: 'Archive',
+    baTrash: 'Delete',
+    baConfirmArchive: n => `Archive "${n}"?`,
+    baConfirmTrash: n => `Delete "${n}"? It goes to Trash in Mission Control.`,
+    baPreviewReading: 'Reading what this would do...',
+    baPreviewFailed: 'What this would do could not be read, so nothing is offered.',
+    baAlready: 'This card is already archived.',
+    baHold: n => `Sending in ${n} s...`,
+    baSending: 'Sending...',
+    baNewCard: 'New card',
+    baNewWhat: 'What should be done',
+    baNewFor: 'Agent',
+    baNewKind: 'Kind',
+    baKinds: { ops_analysis: 'Ops analysis', research: 'Research', content_draft: 'Content draft', code_change: 'Code change' },
+    baNewNote: 'A new card is staged for your approval first: approve it in Mission Control and Hermes puts it on this board.',
+    baNewGo: 'Stage card',
+    baCancelled: n => `Cancelled: "${n}" was not changed.`,
+    baOk: {
+      move: (n, to, w) => `Moved "${n}" to ${statusWord(w, to)}.`,
+      assign: n => `Handed over "${n}".`,
+      prio: n => `Changed the priority of "${n}".`,
+      labels: n => `Changed the labels of "${n}".`,
+      comment: n => `Commented on "${n}".`,
+      edit: n => `Saved "${n}".`,
+      archive: n => `Archived "${n}". It can be restored in Mission Control.`,
+      trash: n => `Deleted "${n}". It can be restored from Trash in Mission Control.`,
+      create: n => `Staged "${n}". Approve it in Mission Control and Hermes puts it on this board.`
+    },
+    baNo: {
+      fail: 'Mission Control did not take that. Nothing was changed.',
+      unsure: 'No answer came, so it may or may not have been done. The board is read again: look before you try again.',
+      needs: 'This needs your passkey, so it is done in Mission Control. Nothing was changed.',
+      refused: 'Mission Control refused this. Nothing was changed.',
+      limit: 'Too many changes in a short time. Wait a moment, then try again.',
+      gated: 'Moving this card puts it back to work, which needs your passkey: open it in Mission Control.',
+      children: 'It still has open sub-tasks, so Mission Control refuses. Finish or park them there.',
+      nomove: 'No single move takes it there: use its Actions menu.',
+      labels: 'Mission Control did not take that. Part of the label change may have been made: the board is read again, look before you try again.',
+      stale: 'Saved, but the board could not be refreshed. What you see may be out of date.',
+      changed: 'This card changed (or could not be read again) before it was saved, so nothing was saved. Open Edit again to see its text now.'
+    },
     ago: { now: 'a moment ago', min: n => `${n} min ago`, hour: n => `${n} h ago`, day: n => `${n} d ago` }
   },
   nl: {
@@ -250,6 +386,136 @@ const STRINGS = {
     barTitle: (n, s) => `${n} tickets en ${s} vastzittende missies wachten op jou`,
     homeUnknown: 'Of het verzenden is gepauzeerd is niet bekend.',
     homePaused: 'Verzenden is gepauzeerd: er wordt geen nieuw werk uitgedeeld.',
+    projectsTitle: 'Projecten',
+    projectsIntro: 'Je projecten en het Kanban-bord van elk. Verplaats kaarten, reageer en voeg kaarten toe hier; wat je passkey vraagt opent in Mission Control.',
+    projectsLoading: 'Aan het kijken naar de projecten...',
+    projectsError: 'De projecten konden nu niet worden gelezen. Het wordt opnieuw geprobeerd.',
+    projectsEmpty: 'Er zijn nog geen projecten.',
+    projectsNoCards: 'De kaarten op de borden konden niet worden gelezen, dus de borden en aantallen ontbreken.',
+    projectsPartial: 'Niet elk bord kon worden gelezen, dus er kunnen kaarten ontbreken.',
+    projectNone: 'Open een project vanuit Projecten.',
+    projectGone: 'Dit project kon niet worden gevonden.',
+    projectBoard: n => `Bord: ${n}`,
+    projectNoBoard: 'Dit project heeft nog geen bord.',
+    boardEmpty: 'Er staan nog geen kaarten op dit bord.',
+    colEmpty: 'Hier staat niets',
+    filterNone: 'Geen enkele kaart past bij de filters.',
+    filterAll: 'alle',
+    filterAgent: 'Agent',
+    filterSearch: 'Kaarten zoeken',
+    otherStates: n => (n === 1 ? '1 kaart in een andere status wordt niet getoond.' : `${n} kaarten in een andere status worden niet getoond.`),
+    needsN: plural('1 wacht op jou', '{n} wachten op jou'),
+    stuckN: plural('1 vast', '{n} vast'),
+    linksN: plural('1 koppeling', '{n} koppelingen'),
+    cardTitle: 'Kaart',
+    cardUntitled: 'Kaart zonder titel',
+    cardBack: 'Bord',
+    cardNone: 'Open een kaart vanuit een bord.',
+    cardGone: 'Deze kaart kon niet worden gevonden. Ze is misschien verplaatst of verwijderd.',
+    cardError: 'De kaart kon nu niet worden gelezen.',
+    cardLoading: 'De kaart wordt gelezen...',
+    cardNoText: 'Op deze kaart staat niets geschreven.',
+    cardWaits: 'Wacht op',
+    cardSubs: 'Subtaken',
+    openTicket: 'Het ticket openen',
+    openConsole: 'Openen in de console',
+    updatedAt: t => `Bijgewerkt ${t}`,
+    laneSub: { backlog: 'Aangemaakt; nog niet begonnen', needs: 'Gepauzeerd; wacht op een beslissing van jou', flight: 'Missies die je team heeft opgepakt', done: 'Vandaag afgerond' },
+    laneAll: 'Alles wat klaar is, nieuwste eerst',
+    badgeQueued: 'In de wacht',
+    queuedFor: n => `In de wacht voor ${n}`,
+    workingOn: 'Bezig',
+    noneToday: 'Vandaag niets afgerond',
+    earlier: n => `Eerder: ${n} afgerond \u2192`,
+    showAllN: n => `Toon alle ${n} \u2192`,
+    onlyToday: 'Alleen vandaag',
+    doneTodayWord: 'vandaag klaar',
+    needYouWord: 'wachten op jou',
+    flaggedTitle: 'Door Hermes gemarkeerd',
+    projectAbout: 'Over dit project',
+    projectOverview: 'Overzicht',
+    projectKanban: 'Kanban',
+    baActions: 'Acties',
+    baActionsFor: n => `Acties voor ${n}`,
+    baClose: 'Sluiten',
+    baBack: 'Terug',
+    baCancel: 'Annuleren',
+    baDismiss: 'Verbergen',
+    baMoveTo: 'Verplaats naar',
+    baMv: { promote: 'Naar Te doen', ready: 'Klaarzetten', block: 'Blokkeren', review: 'Review vragen', complete: 'Afronden', changes: 'Wijzigingen vragen', resume: 'Deblokkeren', reopen: 'Heropenen' },
+    baInConsole: 'in de console',
+    baGated: 'Een wachtende of afgeronde kaart weer aan het werk zetten vraagt je passkey, dus dat opent in Mission Control.',
+    baSubAssign: 'Toewijzen...',
+    baSubPrio: 'Prioriteit',
+    baSubLabels: 'Labels...',
+    baSubEdit: 'Titel en tekst bewerken...',
+    baSubComment: 'Reageren...',
+    baSubArchive: 'Archiveren...',
+    baSubTrash: 'Verwijderen...',
+    baAssignTo: 'Geef door aan',
+    baAssign: 'Toewijzen',
+    baRunningNo: 'Een lopende kaart wisselt van eigenaar in Mission Control: eerst moet de run gestopt worden.',
+    baBlockedNo: 'Een geblokkeerde kaart doorgeven zet hem weer aan het werk, en dat vraagt je passkey: doe het in Mission Control.',
+    baPrio: { 0: 'Laag', 1: 'Normaal', 2: 'Hoog', 3: 'Dringend' },
+    baLabelNone: 'Nog geen labels.',
+    baLabelAdd: 'Labels toevoegen',
+    baLabelHint: 'letters, cijfers, - en _; maximaal 12',
+    baLabelBad: x => `"${x}" is geen label: gebruik letters, cijfers, streepjes en underscores, beginnend met een letter of cijfer.`,
+    baRemove: x => `Label ${x} verwijderen`,
+    baAdd: 'Toevoegen',
+    baEditReading: 'De kaart wordt gelezen...',
+    baEditFailed: 'De kaart kon niet gelezen worden, dus er kan niets worden opgeslagen.',
+    baTitleLabel: 'Titel',
+    baBodyLabel: 'Tekst',
+    baRefresh: 'Bord opnieuw lezen',
+    baBodyLong: n => `Deze tekst is langer dan ${n} tekens, dus hij wordt hier niet bewerkt: gebruik Mission Control. De titel kan wel worden gewijzigd.`,
+    baSave: 'Opslaan',
+    baCommentLabel: 'Reactie',
+    baSend: 'Reactie versturen',
+    baUnblockWord: 'Een reactie die met UNBLOCK: begint zet een wachtende kaart weer aan het werk. Dat beantwoord je in Mission Control.',
+    baConfirmBlock: n => `"${n}" blokkeren?`,
+    baBlockWarn: 'Om hem weer te deblokkeren is je passkey nodig, in Mission Control.',
+    baArchive: 'Archiveren',
+    baTrash: 'Verwijderen',
+    baConfirmArchive: n => `"${n}" archiveren?`,
+    baConfirmTrash: n => `"${n}" verwijderen? Hij gaat naar de Prullenbak in Mission Control.`,
+    baPreviewReading: 'Er wordt gelezen wat dit zou doen...',
+    baPreviewFailed: 'Wat dit zou doen kon niet gelezen worden, dus er wordt niets aangeboden.',
+    baAlready: 'Deze kaart is al gearchiveerd.',
+    baHold: n => `Verzenden over ${n} s...`,
+    baSending: 'Verzenden...',
+    baNewCard: 'Nieuwe kaart',
+    baNewWhat: 'Wat er moet gebeuren',
+    baNewFor: 'Agent',
+    baNewKind: 'Soort',
+    baKinds: { ops_analysis: 'Ops-analyse', research: 'Onderzoek', content_draft: 'Contentconcept', code_change: 'Codewijziging' },
+    baNewNote: 'Een nieuwe kaart wordt eerst klaargezet voor je goedkeuring: keur hem goed in Mission Control en Hermes zet hem op dit bord.',
+    baNewGo: 'Kaart klaarzetten',
+    baCancelled: n => `Geannuleerd: "${n}" is niet gewijzigd.`,
+    baOk: {
+      move: (n, to, w) => `"${n}" verplaatst naar ${statusWord(w, to)}.`,
+      assign: n => `"${n}" doorgegeven.`,
+      prio: n => `Prioriteit van "${n}" gewijzigd.`,
+      labels: n => `Labels van "${n}" gewijzigd.`,
+      comment: n => `Gereageerd op "${n}".`,
+      edit: n => `"${n}" opgeslagen.`,
+      archive: n => `"${n}" gearchiveerd. Terugzetten kan in Mission Control.`,
+      trash: n => `"${n}" verwijderd. Terugzetten kan vanuit de Prullenbak in Mission Control.`,
+      create: n => `"${n}" klaargezet. Keur hem goed in Mission Control en Hermes zet hem op dit bord.`
+    },
+    baNo: {
+      fail: 'Mission Control nam dat niet aan. Er is niets gewijzigd.',
+      unsure: 'Er kwam geen antwoord, dus het is misschien wel of niet gedaan. Het bord wordt opnieuw gelezen: kijk eerst voor je het opnieuw probeert.',
+      needs: 'Hiervoor is je passkey nodig, dus dit doe je in Mission Control. Er is niets gewijzigd.',
+      refused: 'Mission Control weigerde dit. Er is niets gewijzigd.',
+      limit: 'Te veel wijzigingen in korte tijd. Wacht even en probeer het dan opnieuw.',
+      gated: 'Deze kaart verplaatsen zet hem weer aan het werk, en dat vraagt je passkey: open hem in Mission Control.',
+      children: 'Er zijn nog open subtaken, dus Mission Control weigert. Rond ze daar af of zet ze in de wacht.',
+      nomove: 'Geen enkele verplaatsing brengt hem daar: gebruik het menu Acties.',
+      labels: 'Mission Control nam dat niet aan. Een deel van de labelwijziging kan wel zijn doorgevoerd: het bord wordt opnieuw gelezen, kijk eerst voor je het opnieuw probeert.',
+      stale: 'Opgeslagen, maar het bord kon niet worden ververst. Wat je ziet kan verouderd zijn.',
+      changed: 'Deze kaart is gewijzigd (of kon niet opnieuw worden gelezen) voor hij werd opgeslagen, dus er is niets opgeslagen. Open Bewerken opnieuw om de tekst nu te zien.'
+    },
     ago: { now: 'zojuist', min: n => `${n} min geleden`, hour: n => `${n} u geleden`, day: n => `${n} d geleden` }
   },
   fr: {
@@ -356,6 +622,136 @@ const STRINGS = {
     barTitle: (n, s) => `${n} tickets et ${s} missions bloquées attendent votre réponse`,
     homeUnknown: 'On ne sait pas si la distribution est en pause.',
     homePaused: "La distribution est en pause : aucun nouveau travail n’est confié.",
+    projectsTitle: 'Projets',
+    projectsIntro: "Vos projets et le tableau Kanban de chacun. Déplacez des cartes, commentez et ajoutez des cartes ici ; ce qui demande votre passkey s’ouvre dans Mission Control.",
+    projectsLoading: 'Chargement des projets...',
+    projectsError: "Impossible de lire les projets pour le moment. Une nouvelle tentative suivra.",
+    projectsEmpty: "Il n’y a pas encore de projet.",
+    projectsNoCards: "Les cartes des tableaux n’ont pas pu être lues ; les tableaux et les totaux manquent.",
+    projectsPartial: "Un tableau au moins n’a pas pu être lu ; il manque peut-être des cartes.",
+    projectNone: 'Ouvrez un projet depuis Projets.',
+    projectGone: 'Ce projet est introuvable.',
+    projectBoard: n => `Tableau : ${n}`,
+    projectNoBoard: "Ce projet n’a pas encore de tableau.",
+    boardEmpty: "Il n’y a pas encore de carte sur ce tableau.",
+    colEmpty: 'Rien ici',
+    filterNone: 'Aucune carte ne correspond aux filtres.',
+    filterAll: 'tous',
+    filterAgent: 'Agent',
+    filterSearch: 'Rechercher des cartes',
+    otherStates: n => (n === 1 ? "1 carte dans un autre état n’est pas affichée." : `${n} cartes dans un autre état ne sont pas affichées.`),
+    needsN: plural('1 vous attend', '{n} vous attendent'),
+    stuckN: plural('1 bloquée', '{n} bloquées'),
+    linksN: plural('1 lien', '{n} liens'),
+    cardTitle: 'Carte',
+    cardUntitled: 'Carte sans titre',
+    cardBack: 'Tableau',
+    cardNone: 'Ouvrez une carte depuis un tableau.',
+    cardGone: "Cette carte est introuvable. Elle a peut-être été déplacée ou supprimée.",
+    cardError: "Impossible de lire la carte pour le moment.",
+    cardLoading: 'Lecture de la carte...',
+    cardNoText: "Rien n’est écrit sur cette carte.",
+    cardWaits: 'Attend',
+    cardSubs: 'Sous-tâches',
+    openTicket: 'Ouvrir le ticket',
+    openConsole: 'Ouvrir dans la console',
+    updatedAt: t => `Mis à jour ${t}`,
+    laneSub: { backlog: 'Créées ; pas encore commencées', needs: 'En pause ; attend une décision de votre part', flight: 'Missions prises en charge par votre équipe', done: 'Terminées aujourd’hui' },
+    laneAll: 'Tout ce qui est terminé, le plus récent d’abord',
+    badgeQueued: 'En file',
+    queuedFor: n => `En file pour ${n}`,
+    workingOn: 'En cours',
+    noneToday: 'Rien de terminé aujourd’hui',
+    earlier: n => `Avant : ${n} terminées \u2192`,
+    showAllN: n => `Tout afficher (${n}) \u2192`,
+    onlyToday: 'Aujourd’hui seulement',
+    doneTodayWord: 'terminées aujourd’hui',
+    needYouWord: 'vous attendent',
+    flaggedTitle: 'Signalé par Hermes',
+    projectAbout: 'À propos de ce projet',
+    projectOverview: 'Aperçu',
+    projectKanban: 'Kanban',
+    baActions: 'Actions',
+    baActionsFor: n => `Actions pour ${n}`,
+    baClose: 'Fermer',
+    baBack: 'Retour',
+    baCancel: 'Annuler',
+    baDismiss: 'Masquer',
+    baMoveTo: 'Déplacer vers',
+    baMv: { promote: 'Passer à faire', ready: 'Marquer prête', block: 'Bloquer', review: 'Demander une revue', complete: 'Terminer', changes: 'Demander des changements', resume: 'Débloquer', reopen: 'Rouvrir' },
+    baInConsole: 'dans la console',
+    baGated: "Remettre au travail une carte en attente ou terminée demande votre passkey : cela s’ouvre dans Mission Control.",
+    baSubAssign: 'Assigner...',
+    baSubPrio: 'Priorité',
+    baSubLabels: 'Étiquettes...',
+    baSubEdit: 'Modifier le titre et le texte...',
+    baSubComment: 'Commenter...',
+    baSubArchive: 'Archiver...',
+    baSubTrash: 'Supprimer...',
+    baAssignTo: 'Confier à',
+    baAssign: 'Assigner',
+    baRunningNo: "Une carte en cours change de mains dans Mission Control : son exécution doit d’abord être arrêtée.",
+    baBlockedNo: "Confier une carte bloquée la remet au travail, ce qui demande votre passkey : faites-le dans Mission Control.",
+    baPrio: { 0: 'Basse', 1: 'Normale', 2: 'Élevée', 3: 'Urgente' },
+    baLabelNone: 'Pas encore d’étiquettes.',
+    baLabelAdd: 'Ajouter des étiquettes',
+    baLabelHint: 'lettres, chiffres, - et _ ; jusqu’à 12',
+    baLabelBad: x => `« ${x} » n’est pas une étiquette : lettres, chiffres, tirets et tirets bas, en commençant par une lettre ou un chiffre.`,
+    baRemove: x => `Retirer l’étiquette ${x}`,
+    baAdd: 'Ajouter',
+    baEditReading: 'Lecture de la carte...',
+    baEditFailed: "Impossible de lire la carte : rien ne peut être enregistré.",
+    baTitleLabel: 'Titre',
+    baBodyLabel: 'Texte',
+    baRefresh: 'Relire le tableau',
+    baBodyLong: n => `Ce texte dépasse ${n} caractères : il ne se modifie pas ici, utilisez Mission Control. Le titre peut encore être changé.`,
+    baSave: 'Enregistrer',
+    baCommentLabel: 'Commentaire',
+    baSend: 'Envoyer le commentaire',
+    baUnblockWord: "Un commentaire qui commence par UNBLOCK: remet une carte en attente au travail. Cela se règle dans Mission Control.",
+    baConfirmBlock: n => `Bloquer « ${n} » ?`,
+    baBlockWarn: 'Pour la débloquer, il faudra votre passkey, dans Mission Control.',
+    baArchive: 'Archiver',
+    baTrash: 'Supprimer',
+    baConfirmArchive: n => `Archiver « ${n} » ?`,
+    baConfirmTrash: n => `Supprimer « ${n} » ? Elle va dans la Corbeille de Mission Control.`,
+    baPreviewReading: 'Lecture de ce que cela ferait...',
+    baPreviewFailed: "Impossible de lire ce que cela ferait : rien n’est proposé.",
+    baAlready: 'Cette carte est déjà archivée.',
+    baHold: n => `Envoi dans ${n} s...`,
+    baSending: 'Envoi...',
+    baNewCard: 'Nouvelle carte',
+    baNewWhat: 'Ce qu’il faut faire',
+    baNewFor: 'Agent',
+    baNewKind: 'Type',
+    baKinds: { ops_analysis: 'Analyse ops', research: 'Recherche', content_draft: 'Brouillon de contenu', code_change: 'Modification de code' },
+    baNewNote: "Une nouvelle carte est d’abord soumise à votre approbation : approuvez-la dans Mission Control et Hermes la place sur ce tableau.",
+    baNewGo: 'Soumettre la carte',
+    baCancelled: n => `Annulé : « ${n} » n’a pas été modifiée.`,
+    baOk: {
+      move: (n, to, w) => `« ${n} » déplacée vers ${statusWord(w, to)}.`,
+      assign: n => `« ${n} » confiée.`,
+      prio: n => `Priorité de « ${n} » modifiée.`,
+      labels: n => `Étiquettes de « ${n} » modifiées.`,
+      comment: n => `Commentaire ajouté à « ${n} ».`,
+      edit: n => `« ${n} » enregistrée.`,
+      archive: n => `« ${n} » archivée. Elle peut être restaurée dans Mission Control.`,
+      trash: n => `« ${n} » supprimée. Elle peut être restaurée depuis la Corbeille de Mission Control.`,
+      create: n => `« ${n} » soumise. Approuvez-la dans Mission Control et Hermes la place sur ce tableau.`
+    },
+    baNo: {
+      fail: "Mission Control n’a pas accepté. Rien n’a été modifié.",
+      unsure: "Aucune réponse n’est venue : c’est peut-être fait, peut-être pas. Le tableau est relu : regardez avant de réessayer.",
+      needs: "Cela demande votre passkey : cela se fait dans Mission Control. Rien n’a été modifié.",
+      refused: 'Mission Control a refusé. Rien n’a été modifié.',
+      limit: 'Trop de modifications en peu de temps. Attendez un instant, puis réessayez.',
+      gated: "Déplacer cette carte la remet au travail, ce qui demande votre passkey : ouvrez-la dans Mission Control.",
+      children: 'Elle a encore des sous-tâches ouvertes : Mission Control refuse. Terminez-les ou mettez-les en attente là-bas.',
+      nomove: "Aucun déplacement ne l’amène là : utilisez son menu Actions.",
+      labels: "Mission Control n’a pas accepté. Une partie du changement d’étiquettes a peut-être été faite : le tableau est relu, regardez avant de réessayer.",
+      stale: "Enregistré, mais le tableau n’a pas pu être actualisé. Ce que vous voyez peut être périmé.",
+      changed: "Cette carte a changé (ou n’a pas pu être relue) avant l’enregistrement : rien n’a été enregistré. Rouvrez Modifier pour voir son texte actuel."
+    },
     ago: { now: "à l’instant", min: n => `il y a ${n} min`, hour: n => `il y a ${n} h`, day: n => `il y a ${n} j` }
   }
 }
@@ -476,7 +872,31 @@ const X = {
     'The card is {status}.': 'De kaart is {status}.',
     'View the mission': 'Missie bekijken',
     'Nobody': 'Niemand',
-    'Open in Mission Control': 'Openen in Mission Control'
+    'Open in Mission Control': 'Openen in Mission Control',
+    'Backlog': 'Backlog',
+    'Needs you': 'Wacht op jou',
+    'In flight': 'Onderweg',
+    'Done': 'Afgerond',
+    'Unassigned': 'Niet toegewezen',
+    'Triage': 'Triage',
+    'Todo': 'Te doen',
+    'Scheduled': 'Gepland',
+    'Ready': 'Gereed',
+    'Running': 'Uitvoeren',
+    'Review': 'Review',
+    'Refresh': 'Vernieuwen',
+    'Comments': 'Opmerkingen',
+    'Description': 'Beschrijving',
+    'Runs': 'Uitvoeringen',
+    'High': 'Hoog',
+    'Urgent': 'Urgent',
+    'Search': 'Zoeken',
+    'Stuck · no progress': 'Vast · geen voortgang',
+    'Stuck for {days}d · no progress': 'Al {days}d vast · geen voortgang',
+    '{n} cards': '{n} kaart || {n} kaarten',
+    'Held: {words}': 'Tegengehouden: {words}',
+    '{n} comments': '{n} opmerking || {n} opmerkingen',
+    'Discarded': 'Weggegooid'
   },
   fr: {
     'Aging': 'Anciens',
@@ -584,7 +1004,31 @@ const X = {
     'The card is {status}.': 'La carte est {status}.',
     'View the mission': 'Voir la mission',
     'Nobody': 'Personne',
-    'Open in Mission Control': 'Ouvrir dans Mission Control'
+    'Open in Mission Control': 'Ouvrir dans Mission Control',
+    'Backlog': 'Backlog',
+    'Needs you': 'Attend votre réponse',
+    'In flight': 'En cours',
+    'Done': 'Terminé',
+    'Unassigned': 'Non assignée',
+    'Triage': 'Tri',
+    'Todo': 'À faire',
+    'Scheduled': 'Planifié',
+    'Ready': 'Prêt',
+    'Running': 'Exécution',
+    'Review': 'Revue',
+    'Refresh': 'Actualiser',
+    'Comments': 'Commentaires',
+    'Description': 'Description',
+    'Runs': 'Exécutions',
+    'High': 'Élevé',
+    'Urgent': 'Urgente',
+    'Search': 'Rechercher',
+    'Stuck · no progress': 'Bloquée · aucune progression',
+    'Stuck for {days}d · no progress': 'Bloquée depuis {days} j · aucune progression',
+    '{n} cards': '{n} carte || {n} cartes',
+    'Held: {words}': 'Retenue : {words}',
+    '{n} comments': '{n} commentaire || {n} commentaires',
+    'Discarded': 'Écarté'
   }
 }
 // w('English', {slot: value}, 'singular English for a count of one'): the console's text in this page's language, English being the key.
@@ -1265,12 +1709,12 @@ const poll = () => {
 }
 
 // The heavy route: fresh for a minute, no refetch on focus, no retry (the next tick is the retry), polled only by `poll`.
-const useTickets = () => {
+const useTickets = (on = true) => {
   const scope = useScope()
 
-  useEffect(poll, [])
+  useEffect(on ? poll : () => {}, [on])
 
-  return useQuery({ queryKey: [ID, 'tickets', scope], queryFn: () => tix([ID, 'tickets', scope]), staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+  return useQuery({ queryKey: [ID, 'tickets', scope], queryFn: () => tix([ID, 'tickets', scope]), enabled: on, staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
 }
 
 const useSquad = () => {
@@ -1348,10 +1792,10 @@ const toneOf = s => {
   return `var(--ui-${TONES[n % TONES.length]}, var(--ui-text-secondary))`
 }
 // The agent's face: its own picture when the console sent one as a checked data URL (see `faces`), over a round letter badge that stays if it will not load.
-function Face({ who, name, src }) {
+function Face({ who, name, src, size = '2.4rem' }) {
   const tone = toneOf(who)
 
-  return h('span', { 'aria-hidden': 'true', style: { position: 'relative', flex: 'none', width: '2.4rem', height: '2.4rem', borderRadius: '50%', overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, color: PRIMARY, background: tint(tone, 22) } },
+  return h('span', { 'aria-hidden': 'true', style: { position: 'relative', flex: 'none', width: size, height: size, borderRadius: '50%', overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, color: PRIMARY, background: tint(tone, 22), fontSize: size === '2.4rem' ? undefined : '0.62rem' } },
     (Array.from(name.trim())[0] || '?').toUpperCase(),
     typeof src === 'string' && FACE.test(src) ? h('img', { src, alt: '', decoding: 'async', style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }, onError: e => { e.currentTarget.style.display = 'none' } }) : null)
 }
@@ -1744,6 +2188,10 @@ const resetUI = () => {
   UI.labels.clear()
   UI.aging = false
   UI.show = SHOW
+  PB.ref = ''
+  PB.who = PB.label = PB.q = ''
+  PB.needs = false
+  PB.more.clear()
 }
 const redo = f => () => {
   f()
@@ -2371,6 +2819,1303 @@ function SquadPage() {
   return shell(t.squadTitle, t.squadIntro, body)
 }
 
+// >>> projects-board (M594): the console's Projects and each project's Kanban board, and one card, READ ONLY. Every call is a GET through `get`.
+// The writes (M595) are not here: the menu, the drag and the new card are in the `board-actions` block below, and `act` (from `boardActs`) is all a card and a column
+// are handed of it. This block only draws and reads.
+const PB_EVERY = 60000 // GET /kanban/board?board=all reads every board: once a minute while a page is open and the window is visible, slower after a failure
+const COL_SHOW = 20
+const MAX_PROJECTS = 200
+const MAX_BOARD_CARDS = 4000
+const MAX_COMMENTS = 30
+const MAX_RUNS = 8
+// The console's four lanes and the statuses each holds (board.js BOARD_LANES). "Needs you" is the blocked cards of the board read; the console also feeds it
+// from /needs-you, which this page does not read.
+const LANES = [
+  { key: 'backlog', name: 'Backlog', statuses: ['triage', 'todo', 'scheduled', 'ready'] },
+  { key: 'needs', name: 'Needs you', statuses: ['blocked'] },
+  { key: 'flight', name: 'In flight', statuses: ['running', 'review'] },
+  { key: 'done', name: 'Done', statuses: ['done'] }
+]
+const LANE_OF = Object.fromEntries(LANES.flatMap(l => l.statuses.map(s => [s, l.key])))
+const STATUS_NAME = { triage: 'Triage', todo: 'Todo', scheduled: 'Scheduled', ready: 'Ready', running: 'Running', blocked: 'Blocked', review: 'Review', done: 'Done' }
+// What this page remembers while it is open (memory only): the filters of the one project shown, which columns are unfolded, and the read's failures.
+const PB = { ref: '', who: '', label: '', needs: false, q: '', more: new Set(), fails: 0, skip: 0 }
+const NONE = '*none'
+const pbReset = ref => {
+  if (PB.ref !== ref) {
+    PB.ref = ref
+    PB.who = PB.label = PB.q = ''
+    PB.needs = false
+    PB.more.clear()
+  }
+}
+const hashQ = () => {
+  try {
+    const q = typeof window === 'object' && window && window.location ? String(window.location.hash).split('?')[1] : ''
+
+    return q ? Object.fromEntries(new URLSearchParams(q)) : {}
+  } catch (err) {
+    return {}
+  }
+}
+const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0)
+const stamp = v => (num(v) ? secondsOf(num(v)) : 0)
+const hex = c => (typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c) ? c : '')
+const strs = (v, n, k = MAX_LABEL) => (Array.isArray(v) ? v.map(x => text(x).slice(0, k)).filter(Boolean).slice(0, n) : [])
+// One card of the board read, as the board draws it: its lane from its status, the stuck mark and the held words from the server's own fields.
+const cardOfBoard = (k, col) => {
+  const status = text(k.status || col).slice(0, 30)
+  const lc = isObj(k.link_counts) ? k.link_counts : {}
+  const said = text(k.latest_summary)
+
+  return {
+    id: text(k.id).slice(0, 200),
+    board: text(k.board).slice(0, 100),
+    title: cut(text(k.title).trim(), MAX_TITLE),
+    status,
+    lane: LANE_OF[status] || '',
+    who: text(k.assignee).slice(0, MAX_LABEL),
+    prio: k.priority === 'urgent' ? 3 : k.priority === 'high' ? 2 : Math.floor(num(k.priority)),
+    labels: strs(k.labels, 12),
+    lall: strs(k.labels, 200),
+    comments: Math.floor(num(k.comment_count)),
+    parents: Math.floor(num(lc.parents)),
+    children: Math.floor(num(lc.children)),
+    at: stamp(k.completed_at) || stamp(k.started_at) || stamp(k.created_at),
+    cat: stamp(k.completed_at),
+    line: cut(plain(said).replace(/\s+/g, ' ').trim(), 160),
+    stuck: k.stuck === true,
+    silent: k.stuck === true && Number(k.stuck_seconds) >= 0 ? Number(k.stuck_seconds) : -1,
+    held: isObj(k.held) ? cut(text(k.held.words).trim(), 120) : '',
+    off: status === 'done' && /^\s*(?:discarded|closed as a duplicate)\b/i.test(said)
+  }
+}
+// The agents' own names and pictures (one read of /profiles; the pictures are `faces`, kept 30 minutes).
+const PROFILES = '/profiles'
+async function crew() {
+  const [ids, fc] = await Promise.all([get(PROFILES).catch(() => null), faces()])
+  const names = new Map()
+
+  for (const p of isObj(ids) && Array.isArray(ids.profiles) ? ids.profiles : []) {
+    if (!isObj(p) || typeof p.name !== 'string') continue
+
+    const label = text(isObj(p.look) && p.look.label) || text(p.display_name)
+
+    if (label) names.set(p.name, label.slice(0, MAX_LABEL))
+  }
+
+  return { names, faces: fc }
+}
+// The projects, their boards' names and every card of every board, in one answer: GET /projects, /kanban/boards and /kanban/board?board=all (the heavy one).
+// The projects are what the page is about, so a failure of that one throws; the board read failing leaves the projects with their counts unknown.
+async function pboardRead() {
+  const t0 = Date.now()
+  const one = p => get(p).then(v => ({ v }), e => ({ e }))
+  const [pr, br, bd, who, ad] = await Promise.all([one('/projects'), one('/kanban/boards'), one('/kanban/board?board=all'), crew(), addr()])
+
+  if (pr.e || !isObj(pr.v) || !Array.isArray(pr.v.projects)) {
+    PB.fails += 1
+
+    throw pr.e || new Error('the projects are not a list')
+  }
+
+  const boards = new Map()
+  const seen = new Set()
+
+  for (const b of !br.e && isObj(br.v) && Array.isArray(br.v.boards) ? br.v.boards : []) {
+    if (isObj(b) && typeof b.slug === 'string') boards.set(b.slug, { name: text(b.name).trim().slice(0, MAX_LABEL), color: hex(b.color) })
+  }
+
+  const projects = pr.v.projects.filter(p => isObj(p) && typeof p.slug === 'string' && p.slug && !seen.has(p.slug) && seen.add(p.slug)).slice(0, MAX_PROJECTS).map(p => {
+    const folders = Array.isArray(p.folders) ? p.folders.length : 0
+
+    return {
+      ref: p.slug,
+      name: text(p.name).trim().slice(0, MAX_LABEL) || p.slug,
+      color: hex(p.color),
+      path: text(p.primary_path).slice(0, 300),
+      more: Math.max(0, folders - 1),
+      desc: cut(text(p.description).trim(), 400),
+      board: text(p.board_slug).slice(0, 100),
+      live: p.board_live === true
+    }
+  })
+  const cards = new Map(projects.map(p => [p.ref, []]))
+  let total = 0
+  let cutOff = false
+  let whole = true
+
+  if (!bd.e && isObj(bd.v) && Array.isArray(bd.v.columns)) {
+    whole = bd.v.complete !== false
+
+    for (const col of bd.v.columns) {
+      for (const k of isObj(col) && Array.isArray(col.tasks) ? col.tasks : []) {
+        const list = isObj(k) && isObj(k.project) && text(k.id) ? cards.get(text(k.project.slug)) : null
+
+        if (!list) continue
+        if (total >= MAX_BOARD_CARDS) cutOff = true
+        else if (text(k.status || col.name) !== 'archived') {
+          list.push(cardOfBoard(k, text(col.name)))
+          total += 1
+        }
+      }
+    }
+  }
+
+  PB.fails = 0
+
+  if (!bd.e && isObj(bd.v) && Array.isArray(bd.v.columns)) baSeen(t0)
+
+  return { projects, cards, boards, okCards: !bd.e && isObj(bd.v) && Array.isArray(bd.v.columns), cardsErr: bd.e || null, partial: !whole || cutOff, ...who, url: ad, at: Date.now() / 1000 }
+}
+// One card whole, from GET /kanban/tasks/{id}: its text, comments, links and runs. A 404 is "gone"; other failures throw.
+async function cardRead(board, task) {
+  const t0 = Date.now()
+  let a
+
+  try {
+    a = await get(`/kanban/tasks/${enc(task)}?board=${enc(board || '')}`)
+  } catch (err) {
+    if (statusOf(err) === 404) return { gone: true }
+
+    PB.fails += 1
+
+    throw err
+  }
+
+  const k = isObj(a) && isObj(a.task) ? a.task : null
+
+  if (!k) throw new Error('the card is not an answer')
+
+  baSeen(t0)
+
+  const info = new Map()
+
+  for (const x of [].concat(Array.isArray(a.link_tasks) ? a.link_tasks : [], Array.isArray(a.child_results) ? a.child_results : [])) {
+    if (isObj(x) && text(x.id)) info.set(text(x.id), { title: cut(text(x.title).trim(), MAX_TITLE), status: text(x.status).slice(0, 30) })
+  }
+
+  const links = isObj(a.links) ? a.links : {}
+  const ref = l => strs(l, 30, 200).map(i => ({ id: i, title: '', status: '', ...(info.get(i) || {}) }))
+  const who = await crew()
+  const ad = await addr()
+
+  PB.fails = 0
+
+  return {
+    ...cardOfBoard({ ...k, board }, ''),
+    ...who,
+    url: ad,
+    desc: typeof k.body === 'string' ? clean(k.body, BRIEF_CAP).trim() : '',
+    block: cut(text(k.block_reason).trim(), 600),
+    waits: ref(links.parents),
+    subs: ref(links.children),
+    comments: (Array.isArray(a.comments) ? a.comments : []).filter(c => isObj(c) && typeof c.body === 'string' && c.body.trim()).slice(-MAX_COMMENTS).reverse()
+      .map(c => ({ by: text(c.author).slice(0, MAX_LABEL), at: stamp(c.created_at), text: clean(c.body, 3000).trim() })),
+    runs: (Array.isArray(a.runs) ? a.runs : []).filter(isObj).slice(-MAX_RUNS).reverse().map(r => ({
+      who: text(r.profile).slice(0, MAX_LABEL),
+      state: text(r.outcome || r.status).replace(/_+/g, ' ').slice(0, 40),
+      at: stamp(r.ended_at) || stamp(r.started_at),
+      said: cut(clean([r.summary, r.error].filter(x => typeof x === 'string' && x.trim()).join('\n'), 1200).trim(), 400)
+    }))
+  }
+}
+let PB_USERS = 0
+let PB_STOP = null
+// One timer while any of these pages is open: every minute when the window is visible, and after a failed read every 2nd, 4th, then 8th minute.
+const usePBTimer = () => useEffect(() => {
+  PB_USERS += 1
+
+  if (!PB_STOP) {
+    PB_STOP = every(() => {
+      if (!queryClient || (typeof document === 'object' && document.visibilityState === 'hidden')) return
+      if (PB.fails > 0 && (PB.skip += 1) < 2 ** Math.min(PB.fails, 3)) return
+
+      PB.skip = 0
+
+      for (const k of ['pboard', 'card']) queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' }, { cancelRefetch: false })
+    }, PB_EVERY)
+  }
+
+  return () => {
+    PB_USERS -= 1
+
+    if (PB_USERS < 1 && PB_STOP) PB_STOP = void PB_STOP()
+  }
+}, [])
+const usePBoard = () => {
+  const scope = useScope()
+
+  usePBTimer()
+
+  return useQuery({ queryKey: [ID, 'pboard', scope], queryFn: pboardRead, staleTime: 50000, refetchOnWindowFocus: false, retry: 0 })
+}
+const useCard = (board, id) => {
+  const scope = useScope()
+
+  usePBTimer()
+
+  return useQuery({ queryKey: [ID, 'card', scope, board, id], queryFn: () => cardRead(board, id), enabled: Boolean(id), staleTime: 30000, refetchOnWindowFocus: false, retry: 0 })
+}
+const pbRefresh = () => {
+  PB.fails = 0
+  PB.skip = 0
+
+  if (queryClient && queryClient.refetchQueries) for (const k of ['pboard', 'card']) queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' })
+}
+const useWidth = () => {
+  const [wide, set] = useState(typeof window === 'object' && window && window.innerWidth ? window.innerWidth : 1200)
+
+  useEffect(() => {
+    const f = () => set(window.innerWidth)
+
+    if (typeof window !== 'object' || !window || !window.addEventListener) return void 0
+
+    window.addEventListener('resize', f)
+
+    return () => window.removeEventListener('resize', f)
+  }, [])
+
+  return wide
+}
+// The address is the only place a page reads its project or card from; `NAV` carries it for the one click that opens the page, for an app whose hash is late.
+const NAV = { ref: '', id: '', board: '' }
+const openProject = ref => (typeof ref === 'string' && ref ? () => { NAV.ref = ref; host.navigate(`${PROJECT_PATH}?ref=${enc(ref)}`) } : null)
+const openCard = (board, id) => (typeof id === 'string' && id ? () => { NAV.id = id; NAV.board = board || ''; host.navigate(`${CARD_PATH}?id=${enc(id)}&board=${enc(board || '')}`) } : null)
+const statusWord = (w, s) => (STATUS_NAME[s] ? w(STATUS_NAME[s]) : s)
+const countsOf = list => {
+  const by = Object.fromEntries(LANES.map(l => [l.key, 0]))
+
+  for (const c of list) if (c.lane) by[c.lane] += 1
+
+  return { by, stuck: list.filter(c => c.stuck).length, other: list.filter(c => !c.lane).length }
+}
+const keepCard = c => (!PB.who || (PB.who === NONE ? !c.who : c.who === PB.who)) && (!PB.label || c.labels.includes(PB.label)) && (!PB.needs || c.lane === 'needs') &&
+  (!PB.q.trim() || [c.title, c.id, c.who, c.line].join(' ').toLowerCase().includes(PB.q.trim().toLowerCase()))
+const mark = (style, label) => h('span', { style: { ...pill, ...style } }, label)
+// One card of a board, drawn like the console's: priority chip, status badge and the menu on top, the title, one muted line, then comments and labels on the left and the agent and
+// the age on the right. The title opens the card's own page; so does a click anywhere else on the card. `act` is what the writes hand it (the menu and the drag).
+const BACKLOG_PREVIEW = 4
+const BADGE = { blocked: () => ({ ...wash(ACC, 14), border: `1px solid ${tint(ACC, 40)}` }), running: () => wash(GREEN, 14), done: () => wash(GREEN, 14), review: () => wash(BLUE, 14) }
+const NEUTRAL = { background: 'var(--ui-bg-secondary)', color: T2 }
+const badgeOf = (c, t, w) => (c.off ? [w('Discarded'), NEUTRAL] : c.lane === 'backlog' && c.status !== 'scheduled' && c.status !== 'triage' ? [t.badgeQueued, NEUTRAL] : [statusWord(w, c.status), (BADGE[c.status] || (() => NEUTRAL))()])
+const clamp2 = { ...wrap, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }
+function PCard({ c, t, w, d, act }) {
+  const go = openCard(c.board, c.id)
+  const name = (d.names && d.names.get(c.who)) || cap1(c.who)
+  const when = c.at > 0 ? ago(t, c.at) : ''
+  const stuck = c.stuck ? (c.silent >= 0 ? w('Stuck for {days}d · no progress', { days: Math.floor(c.silent / 86400) }) : w('Stuck · no progress')) : ''
+  const sum = c.lane === 'done' && !c.off ? '' : c.line
+  const queued = c.lane === 'backlog'
+  const [badge, badgeStyle] = badgeOf(c, t, w)
+  const prio = Math.min(3, Math.max(0, c.prio))
+  const hot = c.prio >= 2
+
+  return h('li', {
+    style: { ...flex('0.45rem'), listStyle: 'none', padding: '0.6rem 0.75rem 0.7rem', border: queued ? `1px dashed ${tint(ACC, 30)}` : STROKE, borderRadius: '0.75rem', background: queued ? PANEL : CARD, boxShadow: queued ? 'none' : '0 1px 2px color-mix(in srgb, var(--ui-text-primary) 6%, transparent)', cursor: go ? 'pointer' : undefined },
+    onClick: e => { if (go && !(e && e.target && e.target.closest && e.target.closest('button, select, input, textarea, label, [data-tools]'))) go() },
+    ...(act ? act.drag(c) : null)
+  },
+  h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.35rem', minHeight: '1.6rem' } },
+    h('span', { style: { ...pill, ...(hot ? { ...wash(ACC, 14), border: `1px solid ${tint(ACC, 40)}`, textTransform: 'uppercase' } : NEUTRAL), fontWeight: 600 } }, t.baPrio[prio]),
+    h('span', { style: { flex: '1 1 auto' } }),
+    h('span', { style: { ...pill, ...badgeStyle, textTransform: 'uppercase' } }, badge),
+    act ? act.toggle(c, t, w, d) : null),
+  asLink(c.title || t.cardUntitled, go, c.title || t.cardUntitled, { fontWeight: 600, fontSize: '0.95rem', lineHeight: 1.3, ...clamp2 }),
+  sum ? h('div', { dir: 'auto', style: { ...muted, ...clamp2, fontSize: '0.78rem', lineHeight: 1.4 } }, sum) : null,
+  queued && c.who ? h('div', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.75rem' } }, t.queuedFor(name)) : null,
+  c.lane === 'flight' && c.status === 'running' ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', fontWeight: 600 } }, h('span', { 'aria-hidden': 'true', style: { width: '0.45rem', height: '0.45rem', borderRadius: '50%', background: GREEN } }), t.workingOn) : null,
+  c.held ? h('div', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.75rem' } }, w('Held: {words}', { words: c.held })) : null,
+  stuck ? h('div', { style: { ...warn, fontSize: '0.75rem', fontWeight: 600 } }, stuck) : null,
+  h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.3rem 0.5rem', ...muted, fontSize: '0.72rem' } },
+    h('span', { style: { display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.35rem', minWidth: 0 } },
+      c.comments ? h('span', { 'aria-label': w('{n} comments', { n: c.comments }, '{n} comment') }, `\u{1F4AC} ${c.comments}`) : null,
+      [...c.labels.slice(0, 3), c.labels.length > 3 ? `+${c.labels.length - 3}` : ''].filter(Boolean).map(x => h('span', { key: x, dir: 'auto', style: { ...pill, background: 'color-mix(in srgb, var(--ui-accent-secondary, #8a5a0f) 12%, transparent)', color: T2, fontWeight: 600, letterSpacing: 0, maxWidth: '8rem', overflow: 'hidden', textOverflow: 'ellipsis' } }, x))),
+    h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.3rem', minWidth: 0 } },
+      c.who ? h(Face, { who: c.who, name, src: d.faces && d.faces.get(c.who), size: '1.2rem' }) : null,
+      h('span', { dir: 'auto', style: { ...wrap, fontWeight: c.who ? 700 : 400, color: c.who ? PRIMARY : T3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '7rem' } }, c.who ? name : w('Unassigned')),
+      when ? h('span', { style: { whiteSpace: 'nowrap' } }, `· ${when}`) : null)),
+  act ? act.tools(c, t, w, d) : null)
+}
+const LANE_DOT = { backlog: T3, needs: PRIMARY, flight: BLUE, done: GREEN }
+const dayStart = () => { const x = new Date(); x.setHours(0, 0, 0, 0); return x.getTime() / 1000 }
+// One lane: no box, a dot, the name, a count chip and one line; Backlog and Done show four cards, and Done only what finished today (the console's own rule: `completed_at`, here in the local day;
+// the header count leaves out discarded and duplicate cards, as the console's does).
+function PColumn({ lane, cards, all, t, w, d, act }) {
+  const open = PB.more.has(lane.key)
+  const today = lane.key === 'done' ? cards.filter(c => c.cat >= dayStart()) : null
+  const items = today && !open ? today : cards
+  const capLane = lane.key === 'backlog' || lane.key === 'done'
+  const capped = capLane && !open && (items.length > BACKLOG_PREVIEW || (today !== null && cards.length > items.length))
+  const shown = capped ? items.slice(0, BACKLOG_PREVIEW) : capLane || open ? items : items.slice(0, COL_SHOW)
+  const rest = items.length - shown.length
+
+  return h('section', { 'aria-label': w(lane.name), style: { ...flex('0.6rem'), alignContent: 'start', borderRadius: '0.9rem', border: '1px solid transparent', ...(act ? act.hot(lane) : null) }, ...(act ? act.drop(lane) : null) },
+    h('div', { style: flex('0.15rem', { padding: '0 0.25rem 0.2rem' }) },
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.5rem' } },
+        h('span', { 'aria-hidden': 'true', style: { width: '0.55rem', height: '0.55rem', borderRadius: '50%', background: LANE_DOT[lane.key], flex: 'none' } }),
+        h('h2', { style: { margin: 0, fontSize: '0.9rem', fontWeight: 700, letterSpacing: '0.02em', textTransform: 'uppercase', color: PRIMARY } }, w(lane.name)),
+        h('span', { style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '1.3rem', height: '1.3rem', padding: '0 0.35rem', borderRadius: '6px', background: 'var(--ui-bg-secondary)', color: T3, fontSize: '0.7rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums' } }, cards.length === all ? String(items.length) : `${cards.length} / ${all}`)),
+      h('p', { style: { ...muted, margin: 0, fontSize: '0.75rem' } }, open && lane.key === 'done' && today && cards.length > today.length ? t.laneAll : t.laneSub[lane.key])),
+    shown.length
+      ? h('ul', { style: flex('0.6rem', { margin: 0, padding: 0 }) }, shown.map(c => h(PCard, { key: `${c.board}:${c.id}`, c, t, w, d, act })))
+      : h('p', { style: { ...muted, fontSize: '0.8rem', margin: '0.5rem 0', textAlign: 'center' } }, all && !cards.length ? t.filterNone : lane.key === 'done' && today !== null ? t.noneToday : t.colEmpty),
+    capped && lane.key === 'done' && today !== null && cards.length > items.length ? btn(t.earlier(cards.length - items.length), redo(() => PB.more.add(lane.key)), 'more', laneMore)
+      : capped ? btn(t.showAllN(cards.length), redo(() => PB.more.add(lane.key)), 'more', laneMore)
+        : !capLane && rest > 0 ? btn(t.showMore(rest), redo(() => PB.more.add(lane.key)), 'more', laneMore) : null,
+    open && lane.key === 'done' && today !== null && cards.length > today.length ? btn(t.onlyToday, redo(() => PB.more.delete(lane.key)), 'less', laneMore) : null)
+}
+const laneMore = { ...button, width: '100%', fontWeight: 600, fontSize: '0.78rem', background: CARD }
+// The filters the console's board has: the agent, a label, the needs-you lane, and a search over title, id, agent and summary. They only narrow what was read.
+function PFilters({ list, w, t, d }) {
+  const who = [...new Set(list.map(c => c.who).filter(Boolean))].sort()
+  const labels = new Map()
+
+  for (const c of list) for (const x of c.labels) labels.set(x, (labels.get(x) || 0) + 1)
+
+  const on = PB.who || PB.label || PB.needs || PB.q
+  const pick = (k, label, opts) => h('select', { 'aria-label': label, value: PB[k], style: { ...button, maxWidth: '12rem' }, ...ring, onChange: e => redo(() => { PB[k] = e && e.target ? e.target.value : '' })() },
+    h('option', { value: '' }, `${label}: ${t.filterAll}`), ...opts)
+
+  return h('div', { role: 'group', 'aria-label': w('Search'), style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' } },
+    h('input', { type: 'search', dir: 'auto', value: PB.q, placeholder: t.filterSearch, 'aria-label': w('Search'), style: { ...button, minWidth: '11rem', flex: '1 1 11rem', maxWidth: '20rem', fontWeight: 400 }, ...ring, onChange: e => redo(() => { PB.q = e && e.target ? String(e.target.value).slice(0, 100) : '' })() }),
+    who.length ? pick('who', t.filterAgent, [...who.map(x => h('option', { key: x, value: x }, (d.names && d.names.get(x)) || cap1(x))), list.some(c => !c.who) ? h('option', { key: NONE, value: NONE }, w('Unassigned')) : null]) : null,
+    labels.size ? pick('label', w('Labels'), [...labels.keys()].sort((a, b) => labels.get(b) - labels.get(a) || (a < b ? -1 : 1)).map(x => h('option', { key: x, value: x }, `${x} (${labels.get(x)})`))) : null,
+    h('button', { type: 'button', 'aria-pressed': PB.needs ? 'true' : 'false', style: { ...button, ...(PB.needs ? { background: 'var(--ui-bg-secondary)', borderColor: 'var(--ui-stroke-primary)', fontWeight: 700 } : null) }, ...ring, onClick: redo(() => { PB.needs = !PB.needs }) }, w('Needs you')),
+    on ? btn(w('Clear'), redo(() => { PB.who = PB.label = PB.q = ''; PB.needs = false }), 'clr', linkBtn) : null)
+}
+// The board of one project: four lanes; side by side with a sideways scroll when the window is narrow, one under the other on a phone.
+function PBoard({ cards: read, t, w, d, wide }) {
+  const cards = read.map(c => ovl(c)).filter(c => !c.gone)
+  const lists = LANES.map(l => cards.filter(c => c.lane === l.key))
+  const kept = lists.map(l => l.filter(keepCard))
+  const phone = wide < 700
+  const other = countsOf(cards).other
+  const act = boardActs(phone)
+  const doneToday = lists[3].filter(c => c.cat >= dayStart() && !c.off).length
+  const flagged = cards.filter(c => c.stuck)
+
+  return h('div', { style: flex('0.75rem') },
+    h(PFilters, { list: cards, w, t, d }),
+    kept.every(l => !l.length) && cards.length && (PB.who || PB.label || PB.needs || PB.q) ? h('p', { role: 'status', style: muted }, t.filterNone) : null,
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.25rem 1rem', fontSize: '0.8rem', fontVariantNumeric: 'tabular-nums', ...muted } },
+      h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.35rem' } }, h('span', { 'aria-hidden': 'true', style: { width: '0.45rem', height: '0.45rem', borderRadius: '50%', background: GREEN } }), h('b', { style: { color: PRIMARY } }, String(doneToday)), ` ${t.doneTodayWord}`),
+      h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.35rem' } }, h('span', { 'aria-hidden': 'true', style: { width: '0.45rem', height: '0.45rem', borderRadius: '50%', background: PRIMARY } }), h('b', { style: { color: PRIMARY } }, String(lists[1].length)), ` ${t.needYouWord}`)),
+    h('div', { style: { overflowX: phone ? 'visible' : 'auto', paddingBottom: '0.5rem' } },
+      h('div', { style: { display: 'grid', gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'repeat(4, minmax(15.5rem, 1fr))', gap: phone ? '1.5rem' : '1rem', alignItems: 'start' } },
+        LANES.map((l, i) => h(PColumn, { key: l.key, lane: l, cards: kept[i], all: lists[i].length, t, w, d, act })))),
+    flagged.length ? h('section', { 'aria-label': t.flaggedTitle, style: { ...flex('0.5rem'), padding: '0.9rem 1rem', border: STROKE, borderRadius: '0.9rem', background: CARD } },
+      h('h2', { style: { margin: 0, fontSize: '0.95rem', fontWeight: 700 } }, t.flaggedTitle),
+      ...flagged.slice(0, 5).map(c => h('div', { key: `${c.board}:${c.id}`, style: { ...flex('0.15rem'), borderInlineStart: '2px solid var(--ui-stroke-secondary)', paddingInlineStart: '0.6rem' } },
+        asLink(c.title || t.cardUntitled, openCard(c.board, c.id), c.title || t.cardUntitled, { fontWeight: 600, fontSize: '0.9rem' }),
+        h('span', { style: { ...muted, fontSize: '0.8rem' } }, c.silent >= 0 ? w('Stuck for {days}d · no progress', { days: Math.floor(c.silent / 86400) }) : w('Stuck · no progress'))))) : null,
+    other ? h('p', { style: { ...muted, fontSize: '0.8rem', margin: 0 } }, t.otherStates(other)) : null)
+}
+const pbHead = (t, d, q, url, extra) => [
+  d ? h('span', { key: 'up', style: { ...muted, fontSize: '0.75rem' } }, t.updatedAt(ago(t, d.at))) : null,
+  btn(t.w('Refresh'), pbRefresh, 'rf', button),
+  extra || null,
+  url ? btn(t.openConsole, goTo(url), 'oc', button) : null
+]
+const pbBar = (...kids) => h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' } }, ...kids.flat())
+// Why the board has no cards to show, in one quiet line with the cause behind "Details".
+const pbNotes = (t, q, d) => [
+  q.isError && d ? h('p', { key: 'st', role: 'status', style: warn }, t.stale) : null,
+  d && d.okCards && d.partial ? h('p', { key: 'pa', role: 'status', style: warn }, t.projectsPartial) : null,
+  d && !d.okCards ? failed(t, 'nc', 'projectsNoCards', d.cardsErr, warn) : null
+]
+
+function ProjectsPage() {
+  const t = useLang()
+  const w = t.w
+  const q = usePBoard()
+  const scope = useScope()
+
+  usePageAnswers(scope)
+
+  const d = q.data
+  const body = []
+
+  if (q.isError && !d) body.push(failed(t, 'e', 'projectsError', q.error, muted))
+  else if (!d) body.push(h('p', { key: 'l', role: 'status', style: muted }, t.projectsLoading))
+  else {
+    body.push(...pbNotes(t, q, d))
+
+    if (!d.projects.length) body.push(h('p', { key: 'n', role: 'status', style: muted }, t.projectsEmpty))
+    else {
+      body.push(h('ul', { key: 'ul', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 21rem), 1fr))', gap: '0.75rem', margin: 0, padding: 0 } }, d.projects.map(p => {
+        const list = d.cards.get(p.ref) || []
+        const n = countsOf(list)
+        const board = (d.boards.get(p.board) || {}).name
+        const go = openProject(p.ref)
+
+        return h('li', { key: p.ref, style: { ...flex('0.5rem'), listStyle: 'none', padding: '0.9rem 1rem', border: STROKE, borderRadius: '1rem', background: CARD, cursor: 'pointer' }, onClick: e => { if (!(e && e.target && e.target.closest && e.target.closest('button'))) go() } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 } },
+            h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '0.6rem', height: '0.6rem', borderRadius: '50%', background: p.color || toneOf(p.ref) } }),
+            h('h2', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '1.05rem', fontWeight: 700 } }, asLink(p.name, go, p.name, { fontWeight: 700 })),
+            d.okCards && n.by.needs ? mark({ ...wash(ACC, 14), border: `1px solid ${tint(ACC, 40)}`, marginInlineStart: 'auto' }, t.needsN(n.by.needs)) : null),
+          p.path ? h('div', { dir: 'auto', title: p.path, style: { ...muted, ...wrap, fontSize: '0.78rem', fontFamily: MONO } }, p.path + (p.more ? ` +${p.more}` : '')) : null,
+          h('div', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.8rem' } }, board ? t.projectBoard(board) : t.projectNoBoard),
+          d.okCards
+            ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.25rem 0.75rem', fontSize: '0.78rem', fontVariantNumeric: 'tabular-nums' } },
+                LANES.map(l => h('span', { key: l.key, style: l.key === 'needs' && n.by.needs ? { fontWeight: 700 } : muted }, `${w(l.name)} ${n.by[l.key]}`)),
+                n.stuck ? h('span', { key: 's', style: { fontWeight: 600 } }, t.stuckN(n.stuck)) : null)
+            : h('div', { style: { ...muted, fontSize: '0.78rem' } }, '—'))
+      })))
+    }
+  }
+
+  return shell(t.projectsTitle, t.projectsIntro, body, true, pbBar(pbHead(t, d, q, d && d.url)))
+}
+
+// The console's compact project bar: the way back, the folder dot, the name, an Overview | Kanban switch (Overview is the console's), then one actions row.
+function ProjectPage() {
+  const t = useLang()
+  const w = t.w
+  const q = usePBoard()
+  const scope = useScope()
+  const wide = useWidth()
+  const ref = hashQ().ref || NAV.ref
+
+  useEffect(() => void (NAV.ref = ''), [])
+  usePageAnswers(scope)
+  useBA(scope, ref)
+  pbReset(ref)
+
+  const d = q.data
+  const body = []
+  const p = d && ref ? d.projects.find(x => x.ref === ref) : null
+  const url = d && d.url && p ? screenLink(d.url, `#/projects/${enc(p.ref)}`) : null
+
+  if (q.isError && !d) body.push(failed(t, 'e', 'projectsError', q.error, muted))
+  else if (!d) body.push(h('p', { key: 'l', role: 'status', style: muted }, t.projectsLoading))
+  else if (!p) body.push(h('p', { key: 'g', role: 'status', style: bold }, ref ? t.projectGone : t.projectNone))
+  else {
+    const list = d.cards.get(p.ref) || []
+    const board = (d.boards.get(p.board) || {}).name
+
+    body.push(...pbNotes(t, q, d))
+    body.push(h(BaNote, { key: 'bn', t, w, url: d.url }))
+    body.push(h(NewCard, { key: 'nc', p, t, w, d }))
+
+    if (d.okCards && !list.length) body.push(h('p', { key: 'e', role: 'status', style: muted }, board || p.live ? t.boardEmpty : t.projectNoBoard))
+    else if (d.okCards) body.push(h(PBoard, { key: 'bd', cards: list, t, w, d, wide }))
+
+    const sub = [p.path ? p.path + (p.more ? ` +${p.more}` : '') : '', board ? t.projectBoard(board) : ''].filter(Boolean).join(' · ')
+
+    if (p.desc || sub) body.push(h('details', { key: 'ab', style: { ...muted, fontSize: '0.8rem' } }, h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, t.projectAbout),
+      sub ? h('p', { dir: 'auto', style: { ...wrap, margin: '0.4rem 0 0', fontFamily: MONO, fontSize: '0.75rem' } }, sub) : null,
+      p.desc ? h('p', { dir: 'auto', style: { ...wrap, margin: '0.4rem 0 0', maxWidth: '48rem', whiteSpace: 'pre-line' } }, p.desc) : null))
+  }
+
+  const seg = (on, label, go) => h('button', { type: 'button', 'aria-pressed': on ? 'true' : 'false', style: { border: 0, borderRadius: '0.45rem', minHeight: '1.9rem', padding: '0 0.8rem', fontSize: '0.85rem', fontWeight: on ? 700 : 500, cursor: go || on ? 'pointer' : 'default', background: on ? CARD : 'transparent', color: PRIMARY, boxShadow: on ? '0 1px 2px color-mix(in srgb, var(--ui-text-primary) 10%, transparent)' : 'none' }, ...ring, onClick: go || undefined }, label)
+  const bar = h('div', { key: 'pb', style: { display: 'flex', alignItems: 'center', gap: '0.6rem', paddingBottom: '0.7rem', borderBottom: STROKE, flexWrap: 'wrap' } },
+    h('button', { type: 'button', 'aria-label': t.projectsTitle, title: t.projectsTitle, style: { background: 'none', border: 0, fontSize: '1.1rem', cursor: 'pointer', color: PRIMARY, padding: '0 0.25rem' }, ...ring, onClick: () => host.navigate(PROJECTS_PATH) }, '\u2190'),
+    p ? h('span', { 'aria-hidden': 'true', style: { width: '0.6rem', height: '0.6rem', borderRadius: '50%', background: p.color || toneOf(p.ref), flex: 'none' } }) : null,
+    h('h1', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '1.15rem', fontWeight: 700, letterSpacing: '-0.01em' } }, p ? p.name : t.projectsTitle),
+    h('span', { style: { flex: '1 1 auto' } }),
+    p ? h('div', { role: 'group', style: { display: 'inline-flex', padding: '0.15rem', borderRadius: '0.6rem', background: 'var(--ui-bg-secondary)', gap: '0.1rem' } }, seg(false, t.projectOverview, goTo(url)), seg(true, t.projectKanban))
+      : null)
+  const acts = p && d ? pbBar(
+    d ? h('span', { key: 'up', style: { ...muted, fontSize: '0.75rem' } }, t.updatedAt(ago(t, d.at))) : null,
+    h('span', { style: { flex: '1 1 auto' } }),
+    btn(t.w('Refresh'), pbRefresh, 'rf', linkBtn),
+    d.okCards ? btn(t.baNewCard, openCreate(p, d), 'nw', { ...button, background: PRIMARY, color: INVERSE, borderColor: PRIMARY, fontWeight: 700 }) : null,
+    url ? btn(t.openConsole, goTo(url), 'oc', button) : null) : null
+
+  return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: 'clamp(0.75rem, 2vw, 1.25rem) clamp(0.5rem, 3vw, 1.5rem)' }) },
+    h('div', { style: flex('0.9rem', { width: '100%', maxWidth: '96rem', marginInline: 'auto' }) }, bar, acts, ...body))
+}
+
+function CardPage() {
+  const t = useLang()
+  const w = t.w
+  const scope = useScope()
+  const id = hashQ().id || NAV.id
+  const board = hashQ().board || NAV.board
+  const q = useCard(board, id)
+
+  useEffect(() => void (NAV.id = NAV.board = ''), [])
+  usePageAnswers(scope)
+  useBA(scope, `${board}:${id}`)
+
+  const c = q.data && !q.data.gone ? ovl(q.data, true) : null
+  const tickets = useTickets(Boolean(c && c.lane === 'needs'))
+  const tk = tickets.data
+  const key = c && ok(tk) ? waitingKey(tk.rows, { board: c.board, task: c.id }) : ''
+  const body = [btn(`← ${PB.ref ? t.cardBack : t.projectsTitle}`, () => host.navigate(PB.ref ? `${PROJECT_PATH}?ref=${enc(PB.ref)}` : PROJECTS_PATH), 'back', { ...button, alignSelf: 'flex-start' })]
+
+  if (!id) body.push(h('p', { key: 'n', role: 'status', style: bold }, t.cardNone))
+  else if (q.isError && !q.data) body.push(failed(t, 'e', 'cardError', q.error, muted))
+  else if (!q.data) body.push(h('p', { key: 'l', role: 'status', style: muted }, t.cardLoading))
+  else if (!c) body.push(h('p', { key: 'g', role: 'status', style: bold }, t.cardGone))
+  else {
+    const name = x => (c.names && c.names.get(x)) || cap1(x)
+    const linkList = (k, label, list) => (list.length
+      ? h('section', { key: k, 'aria-label': label, style: flex('0.35rem') }, h('h2', { style: microLabel }, label),
+          h('ul', { style: flex('0.3rem', { margin: 0, padding: 0 }) }, list.map(x => h('li', { key: x.id, style: { listStyle: 'none', display: 'flex', gap: '0.5rem', alignItems: 'baseline', minWidth: 0 } },
+            asLink(x.title || x.id, openCard(c.board, x.id), x.title || x.id, { fontSize: '0.85rem' }),
+            x.status ? h('span', { style: { ...muted, fontSize: '0.72rem' } }, statusWord(w, x.status)) : null))))
+      : null)
+    const section = (k, label, ...kids) => h('section', { key: k, 'aria-label': label, style: flex('0.4rem') }, h('h2', { style: microLabel }, label), ...kids)
+
+    if (q.isError) body.push(h('p', { key: 'st', role: 'status', style: warn }, t.stale))
+
+    body.push(h(BaNote, { key: 'bn', t, w, url: c.url ? missionLink(c.url, c.board, c.id) : null }))
+
+    body.push(
+      h('div', { key: 'm', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' } },
+        mark(wash(PRIMARY, 8), c.off ? w('Discarded') : statusWord(w, c.status)),
+        c.prio >= 2 ? mark({ ...wash(ACC, 14), border: `1px solid ${tint(ACC, 40)}` }, c.prio >= 3 ? w('Urgent') : w('High')) : null,
+        c.lane === 'needs' ? mark({ ...wash(ACC, 14), border: `1px solid ${tint(ACC, 40)}`, textTransform: 'uppercase' }, w('Needs you')) : null,
+        c.stuck ? mark({ ...wash(ACC, 14), border: `1px solid ${tint(ACC, 40)}` }, c.silent >= 0 ? w('Stuck for {days}d · no progress', { days: Math.floor(c.silent / 86400) }) : w('Stuck · no progress')) : null,
+        c.who ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' } }, h(Face, { who: c.who, name: name(c.who), src: c.faces && c.faces.get(c.who), size: '1.5rem' }), h('span', { dir: 'auto', style: wrap }, name(c.who))) : h('span', { style: { ...muted, fontSize: '0.85rem' } }, w('Unassigned')),
+        c.at > 0 ? h('span', { style: { ...muted, fontSize: '0.8rem' } }, ago(t, c.at)) : null),
+      c.labels.length ? h('div', { key: 'lb', style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, c.labels.map(x => h('span', { key: x, dir: 'auto', style: { ...pill, ...wash(PRIMARY, 8), fontWeight: 600, letterSpacing: 0 } }, x))) : null,
+      c.held ? h('p', { key: 'hd', dir: 'auto', style: { ...warn, ...wrap } }, w('Held: {words}', { words: c.held })) : null,
+      c.block ? h('p', { key: 'bl', dir: 'auto', style: { ...warn, ...wrap, whiteSpace: 'pre-line' } }, c.block) : null,
+      h('div', { key: 'ac', style: { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' } },
+        key ? btn(t.openTicket, ticketGo(key), 'tk', button) : null,
+        c.url ? btn(t.openConsole, goTo(missionLink(c.url, c.board, c.id)), 'oc', button) : null),
+      h(CardTools, { key: 'tl', c, t, w, d: c, fixed: true }),
+      section('ds', w('Description'), c.desc ? h(Doc, { src: c.desc, k: `d:${c.id}`, w, plainOnly: true }) : h('p', { style: { ...muted, margin: 0, fontSize: '0.85rem' } }, t.cardNoText)),
+      linkList('wt', t.cardWaits, c.waits),
+      linkList('sb', t.cardSubs, c.subs),
+      c.comments.length ? section('cm', w('Comments'), ...c.comments.map((x, i) => h('div', { key: i, style: { ...line, padding: '0.5rem 0.75rem', background: CARD, display: 'grid', gap: '0.2rem' } },
+        h('div', { style: { ...muted, fontSize: '0.75rem' } }, [x.by ? name(x.by) : '', x.at > 0 ? ago(t, x.at) : ''].filter(Boolean).join(' · ')),
+        h('div', { dir: 'auto', style: { ...BLOCK, fontSize: '0.84rem' } }, x.text)))) : null,
+      c.runs.length ? section('rn', w('Runs'), ...c.runs.map((r, i) => h('div', { key: i, style: { ...line, padding: '0.5rem 0.75rem', background: CARD, display: 'grid', gap: '0.2rem' } },
+        h('div', { style: { ...muted, fontSize: '0.75rem' } }, [r.who ? name(r.who) : '', r.state, r.at > 0 ? ago(t, r.at) : ''].filter(Boolean).join(' · ')),
+        r.said ? h('div', { dir: 'auto', style: { ...BLOCK, fontSize: '0.8rem' } }, r.said) : null))) : null)
+  }
+
+  return shell(c ? c.title || t.cardUntitled : t.cardTitle, null, body, true, pbBar(pbHead(t, null, q, null)))
+}
+// <<< projects-board
+
+// >>> board-actions (M595): every write of the Projects board is in this block (the answer block above holds the only other).
+// Each write is the console's own route with the owner's normal sign-in, sent once, after one deliberate click: never from page load, never from a timer, never again
+// by itself. The console decides; its refusal is shown as it is. What the console gates behind the passkey (a card out of Triage, Scheduled, Blocked or Done, handing over
+// a blocked card, a comment that starts with UNBLOCK:) is never tried here: that control is "Open in the console".
+const BA_LIMIT = 30000
+const MAX_COMMENT = 5000
+const MAX_CARD_TEXT = 20000
+const MAX_ASK = 5000
+const ASK_KINDS = ['ops_analysis', 'research', 'content_draft', 'code_change']
+const PRIOS = [0, 1, 2, 3]
+// Stored on the card as the reason, so it stays English in a Dutch or French console (the console's own block reason is free text too).
+const BLOCK_WHY = 'Blocked from the Hermes app'
+const LABEL_OK = /^[a-z0-9][a-z0-9_-]{0,63}$/
+const MAX_LABELS_AT_ONCE = 12
+// Every write this file may make, by verb and route shape. `door` refuses anything not listed.
+const ALLOWED_WRITES = new Set([
+  'PATCH /kanban/tasks/{id}',
+  'POST /kanban/tasks/{id}/reassign',
+  'POST /kanban/tasks/{id}/comments',
+  'POST /kanban/tasks/{id}/labels',
+  'POST /kanban/tasks/{id}/archive',
+  'POST /kanban/tasks/{id}/trash',
+  'POST /native-dispatches'
+])
+// The console's own card moves (board.js CARD_CONTROLS) and the ones it gates: a card that waits on you (Triage, Scheduled, Blocked) or is Done is resumed with the passkey.
+const BLOCKING = { id: 'block', to: 'blocked', sure: true }
+const MOVES = {
+  triage: [{ id: 'promote', to: 'todo', gated: true }],
+  todo: [{ id: 'ready', to: 'ready' }],
+  scheduled: [{ id: 'resume', to: 'ready', gated: true }],
+  ready: [BLOCKING, { id: 'review', to: 'review' }],
+  running: [BLOCKING, { id: 'review', to: 'review' }],
+  review: [{ id: 'complete', to: 'done' }, { id: 'changes', to: 'ready' }],
+  blocked: [{ id: 'resume', to: 'ready', gated: true }],
+  done: [{ id: 'reopen', to: 'ready', gated: true }]
+}
+// What the board page keeps for the writes (memory only): the open menu and its step, the one hold, the one write in flight, the optimistic changes, the last result.
+const ba = { gen: 0, scope: undefined, menu: '', sub: null, flow: null, timer: null, busy: false, opt: new Map(), note: null, drafts: new Map(), reads: new Map(), prev: null, create: null, drag: null, over: '', seq: 0, wid: 0, ref: undefined, tog: new Map() }
+const ckey = c => `${c.board}:${c.id}`
+const capTo = (s, n) => (chars(s).length > n ? chars(s).slice(0, n).join('') : s)
+const draft = (k, f, dflt = '') => (ba.drafts.has(`${k}|${f}`) ? ba.drafts.get(`${k}|${f}`) : dflt)
+const setDraft = (k, f, v, n) => {
+  ba.drafts.set(`${k}|${f}`, capTo(String(v), n))
+  tell()
+}
+const dropDrafts = (k, ...fs) => fs.forEach(f => ba.drafts.delete(`${k}|${f}`))
+const bq = board => (board ? `?board=${enc(board)}` : '')
+const taskPath = c => `/kanban/tasks/${enc(c.id)}`
+const routeOf = (verb, path) => `${verb} ${path.split('?')[0].replace(/^\/kanban\/tasks\/[^/]+/, '/kanban/tasks/{id}')}`
+// The one place a write leaves this file: one request, no retry.
+async function door(verb, path, body) {
+  if (!ALLOWED_WRITES.has(routeOf(verb, path))) throw new Error('this page does not write there')
+
+  const o = { method: verb, timeoutMs: BA_LIMIT }
+
+  if (body !== undefined) o.body = body
+
+  return within(CTX.rest(path, o), BA_LIMIT)
+}
+// The console's refusal in one of our own words: the passkey's, any other 403, the rate limit, a reply that never came (it may have been done), or a plain no.
+const baKind = err => {
+  const code = statusOf(err)
+  const said = String((isObj(err) && err.message) || err || '')
+
+  if (/passkey_required|unblock_comment_refused/.test(said)) return 'needs'
+  if (code === 429) return 'limit'
+  if (code === 403) return 'refused'
+  if (!code || code > 499) return 'unsure'
+
+  return 'fail'
+}
+const OPEN_KINDS = ['needs', 'refused', 'gated', 'children']
+// The board is read again after a write. True when every board and card read on screen really advanced (a failed read leaves the old data and the old stamp: refetch never rejects).
+const reread = async () => {
+  PB.fails = 0
+  PB.skip = 0
+
+  if (!queryClient || !queryClient.refetchQueries) return true
+
+  const cache = typeof queryClient.getQueryCache === 'function' ? queryClient.getQueryCache() : null
+  const live = () => (cache && cache.findAll ? ['pboard', 'card'].flatMap(k => cache.findAll({ queryKey: [ID, k], type: 'active' })).filter(q => !(q.isDisabled && q.isDisabled())) : null)
+  const before = live()
+  const was = before ? before.map(q => q.state.dataUpdateCount) : []
+
+  await Promise.all(['pboard', 'card'].map(k => Promise.resolve(queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' })).catch(() => null)))
+
+  return !before || before.every((q, i) => q.state.dataUpdateCount > was[i])
+}
+// The optimistic changes of a card are drawn over what was read, one entry for each write, until the board is read again; a refusal takes only its own back.
+const ovl = (c, keep) => {
+  const l = ba.opt.get(ckey(c))
+
+  if (!l || !l.length) return c
+
+  const o = Object.assign({}, ...l.map(x => x.o))
+
+  return { ...c, ...o, gone: keep ? false : o.gone === true }
+}
+const optDel = (k, keep) => {
+  const l = (ba.opt.get(k) || []).filter(keep)
+
+  if (l.length) ba.opt.set(k, l)
+  else ba.opt.delete(k)
+}
+// A write: the change shows at once, the console is asked once, and the answer is the note at the top of the page; the board is read again after every write.
+// The change stays drawn until a read that really came back; if that read fails the note says the board is out of date, with a way to read it again.
+async function perform(spec) {
+  if (ba.busy || ba.flow) return
+
+  const gen = ba.gen
+  const k = spec.c.id ? ckey(spec.c) : 'new'
+  const wid = (ba.wid += 1)
+  let wrote = 0
+  let kind = 'ok'
+  let err = null
+
+  ba.busy = true
+  ba.note = null
+
+  if (spec.opt) ba.opt.set(k, [...(ba.opt.get(k) || []), { wid, o: spec.opt }])
+
+  tell()
+
+  try {
+    await door(...spec.w)
+  } catch (e) {
+    kind = baKind(e)
+    err = e
+  }
+
+  wrote = Date.now()
+  ba.busy = false
+
+  if (kind !== 'ok') optDel(k, x => x.wid !== wid)
+
+  if (gen === ba.gen) {
+    ba.note = { kind, err, what: spec.what, title: spec.c.title, where: spec.where || '', ts: Date.now() }
+
+    if (kind === 'ok' && spec.after) spec.after()
+    if (kind !== 'ok' && spec.fail) spec.fail()
+  }
+
+  tell()
+
+  const fresh = await reread()
+
+  if (kind !== 'ok') return
+
+  if (fresh) optDel(k, x => x.wid !== wid)
+  else {
+    ba.opt.set(k, (ba.opt.get(k) || []).map(x => (x.wid === wid ? { ...x, sent: wrote } : x)))
+
+    if (gen === ba.gen) ba.note = { kind: 'stale', err: null, what: spec.what, title: spec.c.title, where: '', ts: Date.now() }
+  }
+
+  tell()
+}
+// Any read of the board or card that started after a write was sent has seen it: the changes kept for those writes are let go, whoever asked for the read (timer, Refresh, a page opening).
+function baSeen(t0) {
+  let left = false
+
+  ba.opt.forEach((l, k) => {
+    optDel(k, x => !(x.sent && x.sent <= t0))
+    ;(ba.opt.get(k) || []).forEach(x => { if (x.sent) left = true })
+  })
+
+  if (!left && ba.note && ba.note.kind === 'stale') ba.note = null
+}
+// The "Refresh" of that note: read again, and only a read that came back lets go of the changes that were sent.
+async function refreshBoard() {
+  const gen = ba.gen
+  const sent = new Set()
+
+  ba.opt.forEach(l => l.forEach(x => x.sent && sent.add(x.wid)))
+
+  if (await reread()) {
+    if (gen !== ba.gen) return
+
+    ba.opt.forEach((l, k) => optDel(k, x => !sent.has(x.wid)))
+
+    if (ba.note && ba.note.kind === 'stale') ba.note = null
+  }
+
+  tell()
+}
+const stopBA = () => {
+  if (ba.timer) clearTimeout(ba.timer)
+
+  ba.timer = null
+}
+// Leaving the page, or another person or connection: a hold or a step is cancelled and nothing is sent; a send already on its way cannot be taken back.
+const baLeave = () => {
+  stopBA()
+  ba.flow = null
+  ba.menu = ''
+  ba.sub = null
+  ba.prev = null
+  ba.drag = null
+  ba.over = ''
+}
+const baDrop = () => {
+  ba.gen += 1
+  baLeave()
+  ba.opt.clear()
+  ba.note = null
+  ba.drafts.clear()
+  ba.reads.clear()
+  ba.create = null
+}
+// A drag the browser never ended (the card was drawn away mid-drag, or the window lost focus) must not turn a later drop of something else into a move.
+const baClearDrag = () => {
+  if (!ba.drag && !ba.over) return
+
+  ba.drag = null
+  ba.over = ''
+  tell()
+}
+const DRAG_ENDS = ['dragend', 'drop', 'blur']
+// `ref` is what the page is about (the project, or the card): another one does not inherit the last note.
+const useBA = (scope, ref) => {
+  if (ba.ref !== undefined && ba.ref !== ref && !ba.busy) ba.note = null
+
+  ba.ref = ref
+
+  useEffect(() => {
+    if (ba.scope !== undefined && ba.scope !== scope) baDrop()
+
+    ba.scope = scope
+
+    const win = typeof window === 'object' && window && window.addEventListener ? window : null
+
+    if (win) DRAG_ENDS.forEach(n => win.addEventListener(n, baClearDrag))
+
+    return () => {
+      if (win) DRAG_ENDS.forEach(n => win.removeEventListener(n, baClearDrag))
+
+      baLeave()
+    }
+  }, [scope])
+}
+const say = (c, kind, what) => {
+  ba.note = { kind, err: null, what, title: c.title, where: '', ts: Date.now() }
+  tell()
+}
+// ---- moves
+const patchOf = (c, fields) => ['PATCH', `${taskPath(c)}${bq(c.board)}`, fields]
+const doMove = (c, m) => perform({ what: 'move', c, where: m.to, w: patchOf(c, m.to === 'blocked' ? { status: 'blocked', block_reason: BLOCK_WHY } : { status: m.to }), opt: { status: m.to, lane: LANE_OF[m.to] || '', ...(m.to === 'done' ? { at: Date.now() / 1000, cat: Date.now() / 1000 } : null) } })
+const startMove = (c, m) => {
+  if (ba.busy || ba.flow) return
+
+  if (m.gated) return say(c, 'gated', 'move')
+
+  if (m.sure) {
+    ba.menu = ckey(c)
+    ba.sub = { key: ckey(c), kind: 'block', m }
+    ba.note = null
+
+    return tell()
+  }
+
+  doMove(c, m)
+}
+// A card dropped on a lane: the one move that takes it there, else the menu does it.
+const dropTo = (c, lane) => {
+  if (LANE_OF[c.status] === lane || ba.busy || ba.flow) return
+
+  const found = (MOVES[c.status] || []).filter(m => LANE_OF[m.to] === lane)
+
+  if (found.length === 1) startMove(c, found[0])
+  else say(c, 'nomove', 'move')
+}
+// ---- the other single writes
+const assign = (c, who) => perform({ what: 'assign', c, where: who, w: ['POST', `${taskPath(c)}/reassign${bq(c.board)}`, { profile: who, reclaim_first: false }], opt: { who }, after: () => dropDrafts(ckey(c), 'who') })
+const setPrio = (c, n) => perform({ what: 'prio', c, where: String(n), w: patchOf(c, { priority: n }), opt: { prio: n } })
+const labelsOf = (c, add, remove) => {
+  const all = [...c.lall.filter(x => !remove.includes(x)), ...add.filter(x => !c.lall.includes(x))]
+
+  perform({ what: 'labels', c, w: ['POST', `${taskPath(c)}/labels`, { board: c.board, add, remove }], opt: { labels: all.slice(0, 12), lall: all }, after: () => dropDrafts(ckey(c), 'label') })
+}
+const comment = (c, said) => perform({ what: 'comment', c, w: ['POST', `${taskPath(c)}/comments${bq(c.board)}`, { body: said }], opt: { comments: c.comments + 1 }, after: () => dropDrafts(ckey(c), 'comment') })
+// Saved over what was read when Edit opened only if the card still says that: read it once more first, and a changed or unreadable card saves nothing.
+async function saveEdit(c, fields) {
+  const k = ckey(c)
+  const r = ba.reads.get(k)
+  const gen = ba.gen
+
+  if (ba.busy || ba.flow || !r || r.state !== 'read') return
+  if (fields.body !== undefined && chars(fields.body).length > MAX_CARD_TEXT) return
+
+  ba.busy = true
+  ba.note = null
+  tell()
+
+  let now = null
+
+  try {
+    const a = await get(`${taskPath(c)}${bq(c.board)}`)
+
+    now = isObj(a) && isObj(a.task) ? { title: typeof a.task.title === 'string' ? a.task.title : '', body: typeof a.task.body === 'string' ? a.task.body : '' } : null
+  } catch (e) {
+    now = null
+  }
+
+  ba.busy = false
+
+  if (gen !== ba.gen) return
+
+  if (!now || (fields.title !== undefined && now.title !== r.title) || (fields.body !== undefined && now.body !== r.body)) {
+    // what was typed stays until the read that follows shows the text really changed (readCard decides); a failed read must not cost the text
+    ba.note = { kind: 'changed', err: null, what: 'edit', title: c.title, where: '', ts: Date.now() }
+    readCard(c)
+
+    return tell()
+  }
+
+  perform({ what: 'edit', c, w: patchOf(c, fields), opt: fields.title === undefined ? null : { title: fields.title }, after: () => { dropDrafts(k, 'title', 'body'); ba.reads.delete(k); ba.sub = null; tell() } })
+}
+const parseLabels = s => [...new Set(s.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean))]
+const UNBLOCK = /^\s*unblock\s*:/i
+// The console's own rule: format characters dropped and the text folded (a full-width colon reads as ":"), then any line.
+const unblocks = s => s.normalize('NFKC').replace(/\p{Cf}/gu, '').split(/\r?\n/).some(l => UNBLOCK.test(l))
+// What the card says whole, read when Edit is opened (the board read cuts it), so nothing is saved over a text this page has not read.
+function readCard(c) {
+  const k = ckey(c)
+  const gen = ba.gen
+  const was = ba.reads.get(k)
+  const old = was && (was.state === 'read' ? was : was.prior)
+
+  ba.reads.set(k, { state: 'reading', prior: old })
+  tell()
+  get(`${taskPath(c)}${bq(c.board)}`).then(a => {
+    const x = isObj(a) && isObj(a.task) ? a.task : null
+
+    if (gen !== ba.gen) return
+    if (!x) throw new Error('the card is not an answer')
+
+    const next = { state: 'read', title: typeof x.title === 'string' ? x.title : '', body: typeof x.body === 'string' ? x.body : '' }
+
+    // what was typed was typed over the older text: it is not carried over a text that has changed since
+    if (old && (old.title !== next.title || old.body !== next.body)) dropDrafts(k, 'title', 'body')
+
+    ba.reads.set(k, next)
+    tell()
+  }).catch(err => {
+    if (gen !== ba.gen) return
+
+    ba.reads.set(k, { state: 'failed', err, prior: old && (old.state === 'read' ? old : old.prior) })
+    tell()
+  })
+}
+// ---- archive and delete: what it would do is read first (the console's own preview), then a confirm that shows the title, then eight seconds with an Undo.
+function readRemove(c, kind) {
+  const k = ckey(c)
+  const gen = ba.gen
+  const board = c.board ? `board=${enc(c.board)}` : ''
+  const q = [kind === 'trash' ? 'trash=true' : '', board].filter(Boolean).join('&')
+
+  ba.prev = { key: k, kind, state: 'reading' }
+  tell()
+  get(`${taskPath(c)}/archive-preview${q ? `?${q}` : ''}`).then(a => {
+    if (gen !== ba.gen || !ba.prev || ba.prev.key !== k || ba.prev.kind !== kind) return
+    if (!isObj(a)) throw new Error('the preview is not an answer')
+
+    ba.prev = { key: k, kind, state: 'ok', data: a }
+    tell()
+  }).catch(err => {
+    if (gen !== ba.gen || !ba.prev || ba.prev.key !== k || ba.prev.kind !== kind) return
+
+    ba.prev = { key: k, kind, state: 'failed', err }
+    tell()
+  })
+}
+const goSub = (c, sub) => redo(() => {
+  if (ba.flow) return
+
+  ba.sub = sub ? { key: ckey(c), kind: sub } : null
+  ba.note = null
+  ba.prev = null
+
+  if (sub === 'edit' && (ba.reads.get(ckey(c)) || {}).state !== 'reading') readCard(c)
+  if (sub === 'archive' || sub === 'trash') readRemove(c, sub)
+})
+const fireRemove = f => {
+  ba.sub = null
+  ba.menu = ''
+  ba.prev = null
+  perform({ what: f.kind, c: f.c, w: ['POST', `${taskPath(f.c)}/${f.kind}${bq(f.c.board)}`], opt: { gone: true } })
+}
+const holdTick = f => {
+  ba.timer = setTimeout(() => {
+    ba.timer = null
+
+    if (!ba.flow || ba.flow.id !== f.id) return
+
+    const left = f.left - 1
+
+    if (left > 0) {
+      ba.flow = { ...f, left }
+      tell()
+      holdTick(ba.flow)
+    } else {
+      ba.flow = null
+      fireRemove(f)
+    }
+  }, 1000)
+}
+const startHold = (c, kind) => {
+  if (ba.busy || ba.flow) return
+
+  ba.flow = { id: (ba.seq += 1), kind, c, left: HOLD }
+  tell()
+  holdTick(ba.flow)
+}
+const undoHold = () => {
+  const f = ba.flow
+
+  stopBA()
+  ba.flow = null
+
+  if (f) ba.note = { kind: 'cancelled', err: null, what: f.kind, title: f.c.title, where: '', ts: Date.now() }
+
+  tell()
+}
+// ---- a new card: the console stages a mission for your approval (nothing reaches an agent before it), so there is no lane to choose and nothing to show before then.
+const idem = () => `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+const openCreate = (p, d) => redo(() => {
+  const names = d && d.names ? [...d.names.keys()] : []
+
+  ba.note = null
+  ba.create = ba.create && ba.create.ref === p.ref ? ba.create : { ref: p.ref, board: p.board, title: '', body: '', who: names.includes('default') ? 'default' : names[0] || 'default', prio: 1, kind: ASK_KINDS[0], key: idem(), failed: false }
+})
+const closeCreate = redo(() => { ba.create = null })
+const editCreate = (f, v, n) => {
+  const x = ba.create
+
+  if (!x) return
+
+  x[f] = n ? capTo(String(v), n) : v
+
+  if (x.failed) {
+    x.failed = false
+    x.key = idem()
+  }
+
+  tell()
+}
+const sendCreate = () => {
+  const x = ba.create
+  const title = x ? x.title.trim() : ''
+
+  if (!x || !title || ba.busy || badIn(x.title + x.body).length) return
+
+  const payload = { idempotency_key: x.key, task_kind: x.kind, title, instruction: x.body.trim() || title, profile: x.who, priority: x.prio, project_id: x.ref }
+
+  if (x.board) payload.board = x.board
+
+  perform({ what: 'create', c: { id: '', board: '', title }, w: ['POST', '/native-dispatches', payload], after: () => { ba.create = null }, fail: () => { if (ba.create) ba.create.failed = true } })
+}
+// ---- drawing
+const field = { ...line, display: 'block', width: '100%', boxSizing: 'border-box', padding: '0.45rem 0.6rem', font: 'inherit', fontSize: '0.82rem', fontWeight: 400, background: 'var(--ui-bg-editor, transparent)', color: 'var(--ui-text-primary)' }
+const tiny = { ...button, minHeight: '1.9rem', padding: '0 0.65rem', fontSize: '0.78rem' }
+const kicker = { ...muted, fontSize: '0.72rem', fontWeight: 600 }
+const idle = () => !ba.busy && !ba.flow
+// The page-level line for the last write: sending, done, or what the console said; with the cause behind Details and, where the answer is the passkey's, the way to the console.
+function BaNote({ t, w, url }) {
+  const n = ba.note
+
+  if (ba.busy) return h('p', { role: 'status', style: { ...muted, margin: 0, fontSize: '0.85rem' } }, t.baSending)
+  if (!n) return null
+
+  const out = [
+    n.kind === 'ok' || n.kind === 'cancelled'
+      ? h('p', { key: 'm', role: 'status', style: { ...bold, fontSize: '0.85rem' } }, n.kind === 'ok' ? t.baOk[n.what](n.title, n.where, w) : t.baCancelled(n.title))
+      : h('p', { key: 'm', role: 'status', dir: 'auto', style: { ...warn, ...wrap, fontSize: '0.85rem' } }, `${n.title ? `${n.title}: ` : ''}${(n.what === 'labels' && (n.kind === 'fail' || n.kind === 'refused') ? t.baNo.labels : t.baNo[n.kind]) || t.baNo.fail}`),
+    n.err ? h('details', { key: 'd', style: { fontSize: '0.75rem', color: 'var(--ui-text-tertiary)' } }, h('summary', { style: { cursor: 'pointer' } }, t.details), h('span', { dir: 'auto', style: { overflowWrap: 'anywhere', display: 'block' } }, causeOf(t, n.err))) : null,
+    url && (OPEN_KINDS.includes(n.kind) || (n.kind === 'ok' && (n.what === 'create' || n.what === 'archive' || n.what === 'trash')))
+      ? btn(t.openConsole, goTo(url), 'oc', { ...tiny, alignSelf: 'flex-start' }) : null,
+    n.kind === 'stale' ? btn(t.baRefresh, redo(refreshBoard), 'rb', { ...tiny, alignSelf: 'flex-start' }) : null,
+    btn(t.baDismiss, redo(() => { ba.note = null }), 'x', { ...linkBtn, alignSelf: 'flex-start' })
+  ]
+
+  return h('div', { style: flex('0.25rem') }, ...out)
+}
+const labelBox = (label, ...kids) => h('label', { style: flex('0.25rem', { ...kicker }) }, label, ...kids)
+function Guard({ id }) {
+  useEffect(() => () => { if (ba.flow && ba.flow.id === id) undoHold() }, [])
+
+  return null
+}
+function SubTitle({ c, t, text: say2 }) {
+  return h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.4rem' } },
+    btn(`← ${t.baBack}`, goSub(c, ''), 'back', { ...linkBtn, padding: 0 }),
+    h('span', { style: { ...kicker, textTransform: 'uppercase', letterSpacing: '0.06em' } }, say2))
+}
+// The steps of one card's menu. `c` is the card as drawn (with any optimistic change); every button is a deliberate click.
+function CardTools({ c, t, w, d, fixed, part }) {
+  if (!c.board || !c.id) return null
+
+  const k = ckey(c)
+  const open = fixed || ba.menu === k
+  const holding = ba.flow && ba.flow.c && ckey(ba.flow.c) === k
+  const url = d && d.url ? missionLink(d.url, c.board, c.id) : null
+  const sub = ba.sub && ba.sub.key === k ? ba.sub : null
+  const title = c.title || t.cardUntitled
+  const toggle = fixed ? null : h('button', { type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-label': t.baActionsFor(title), disabled: Boolean(holding) || (!open && !idle()), title: t.baActions, style: { background: 'none', border: 0, borderRadius: '0.4rem', minWidth: '1.6rem', minHeight: '1.6rem', padding: 0, fontSize: '1.1rem', lineHeight: 1, fontWeight: 700, color: open ? PRIMARY : T3, cursor: 'pointer' }, ...ring, ref: el => { if (el) ba.tog.set(k, el); else ba.tog.delete(k) }, onClick: redo(() => { ba.menu = open ? '' : k; ba.sub = null; ba.prev = null }) }, '\u22EF')
+
+  if (part === 'toggle') return toggle
+  if (!open) return null
+
+  const consoleBtn = label => (url ? btn(label || t.openConsole, goTo(url), 'oc', { ...tiny, alignSelf: 'flex-start' }) : null)
+  const names = d && d.names ? d.names : new Map()
+  const who = draft(k, 'who', c.who)
+  const off = !idle()
+  let body
+
+  if (!sub) {
+    const moves = MOVES[c.status] || []
+    const rows = [['assign', t.baSubAssign], ['prio', t.baSubPrio], ['labels', t.baSubLabels], ['edit', t.baSubEdit], ['comment', t.baSubComment], ['archive', t.baSubArchive], ['trash', t.baSubTrash]]
+
+    body = [
+      moves.length ? h('div', { key: 'mv', style: flex('0.3rem') }, h('span', { style: kicker }, t.baMoveTo),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, moves.map(m => (m.gated
+          ? (url ? h('button', { key: m.id, type: 'button', style: tiny, ...ring, onClick: goTo(url) }, `${t.baMv[m.id]} · ${t.baInConsole}`) : h('span', { key: m.id, style: { ...muted, fontSize: '0.78rem' } }, t.baMv[m.id]))
+          : h('button', { key: m.id, type: 'button', disabled: off, style: tiny, ...ring, onClick: () => startMove(c, m) }, `${t.baMv[m.id]} → ${statusWord(w, m.to)}`)))),
+        moves.some(m => m.gated) ? h('span', { style: { ...muted, fontSize: '0.72rem' } }, t.baGated) : null) : null,
+      h('div', { key: 'rw', style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, rows.map(([id, label]) => h('button', { key: id, type: 'button', disabled: off, style: { ...tiny, ...(id === 'archive' || id === 'trash' ? { color: 'var(--ui-red, var(--ui-text-secondary))' } : null) }, ...ring, onClick: goSub(c, id) }, label))),
+      consoleBtn()
+    ]
+  } else if (sub.kind === 'assign') {
+    const list = [...new Set([...names.keys(), ...(c.who ? [c.who] : [])])]
+    const stop = c.status === 'running' ? t.baRunningNo : c.status === 'blocked' ? t.baBlockedNo : ''
+
+    const canGo = !stop && !off && who !== c.who
+
+    body = [h(SubTitle, { key: 'st', c, t, text: t.baSubAssign }),
+      stop ? h('p', { key: 'no', style: { ...muted, margin: 0, fontSize: '0.78rem' } }, stop) : labelBox(t.baAssignTo, h('select', { 'aria-label': t.baAssignTo, value: who, style: { ...button, width: '100%' }, ...ring, onChange: e => setDraft(k, 'who', e && e.target ? e.target.value : '', 64) },
+        h('option', { value: '' }, w('Unassigned')), ...list.map(x => h('option', { key: x, value: x }, names.get(x) || cap1(x))))),
+      stop ? consoleBtn() : h('button', { key: 'go', type: 'button', disabled: !canGo, style: { ...tiny, alignSelf: 'flex-start', ...(canGo ? null : { opacity: 0.5 }) }, ...ring, onClick: () => assign(c, who) }, t.baAssign)]
+  } else if (sub.kind === 'prio') {
+    body = [h(SubTitle, { key: 'st', c, t, text: t.baSubPrio }),
+      h('div', { key: 'pr', style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, PRIOS.map(n => h('button', { key: n, type: 'button', disabled: off, 'aria-pressed': c.prio === n ? 'true' : 'false', style: { ...tiny, ...(c.prio === n ? { background: 'var(--ui-bg-secondary)', borderColor: 'var(--ui-stroke-primary)', fontWeight: 700 } : null) }, ...ring, onClick: () => { if (c.prio !== n) setPrio(c, n) } }, t.baPrio[n])))]
+  } else if (sub.kind === 'labels') {
+    const typedL = draft(k, 'label')
+    const words = parseLabels(typedL)
+    const bad = words.find(x => !LABEL_OK.test(x))
+    const hidden = badIn(typedL)
+    const fresh = words.filter(x => !c.lall.includes(x))
+    const ok = fresh.length > 0 && fresh.length <= MAX_LABELS_AT_ONCE && !bad && !hidden.length
+
+    body = [h(SubTitle, { key: 'st', c, t, text: t.baSubLabels }),
+      c.lall.length ? h('div', { key: 'ls', style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, c.lall.map(x => h('span', { key: x, style: { ...pill, ...wash(PRIMARY, 8), fontWeight: 600, letterSpacing: 0, gap: '0.3rem', maxWidth: '100%' } },
+        h('span', { dir: 'auto', style: { ...wrap, overflow: 'hidden', textOverflow: 'ellipsis' } }, x),
+        h('button', { type: 'button', disabled: off, 'aria-label': t.baRemove(x), style: { background: 'none', border: 0, padding: 0, cursor: 'pointer', color: 'inherit', font: 'inherit' }, ...ring, onClick: () => labelsOf(c, [], [x]) }, '×')))) : h('span', { key: 'ln', style: { ...muted, fontSize: '0.78rem' } }, t.baLabelNone),
+      labelBox(t.baLabelAdd, h('input', { type: 'text', dir: 'auto', value: typedL, 'aria-label': t.baLabelAdd, placeholder: t.baLabelHint, style: field, ...ring, onChange: e => setDraft(k, 'label', e && e.target ? e.target.value : '', 400) })),
+      bad ? h('p', { key: 'bd', role: 'status', style: { ...warn, margin: 0, fontSize: '0.78rem' } }, t.baLabelBad(bad)) : null,
+      hidden.length ? h('p', { key: 'hd', role: 'status', style: { ...warn, margin: 0, fontSize: '0.78rem' } }, t.ansBad(hidden.slice(0, 10).join(', '))) : null,
+      h('button', { key: 'go', type: 'button', disabled: off || !ok, style: { ...tiny, alignSelf: 'flex-start', ...(off || !ok ? { opacity: 0.5 } : null) }, ...ring, onClick: () => labelsOf(c, fresh, []) }, t.baAdd)]
+  } else if (sub.kind === 'edit') {
+    const r = ba.reads.get(k) || { state: 'reading' }
+
+    if (r.state === 'failed') body = [h(SubTitle, { key: 'st', c, t, text: t.baSubEdit }), failed(t, 'ef', 'baEditFailed', r.err, warn)]
+    else if (r.state !== 'read') body = [h(SubTitle, { key: 'st', c, t, text: t.baSubEdit }), h('p', { key: 'rd', role: 'status', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, t.baEditReading)]
+    else {
+      const ti = draft(k, 'title', r.title)
+      const bo = draft(k, 'body', r.body)
+      const fields = {}
+
+      if (ti !== r.title) fields.title = ti.trim()
+      const long = chars(r.body).length > MAX_CARD_TEXT
+
+      if (!long && bo !== r.body) fields.body = bo
+
+      const hidden = badIn((fields.title || '') + (fields.body || ''))
+      const valid = Object.keys(fields).length > 0 && (fields.title === undefined || fields.title.length > 0) && !hidden.length
+
+      body = [h(SubTitle, { key: 'st', c, t, text: t.baSubEdit }),
+        labelBox(t.baTitleLabel, h('input', { type: 'text', dir: 'auto', value: ti, style: field, ...ring, onChange: e => setDraft(k, 'title', e && e.target ? e.target.value : '', MAX_TITLE) })),
+        long ? h('p', { key: 'lg', role: 'status', style: { ...warn, margin: 0, fontSize: '0.78rem' } }, t.baBodyLong(MAX_CARD_TEXT)) : null,
+        labelBox(t.baBodyLabel, h('textarea', { rows: 6, dir: 'auto', value: long ? r.body : bo, readOnly: long, style: { ...field, resize: 'vertical' }, ...ring, onChange: e => setDraft(k, 'body', e && e.target ? e.target.value : '', MAX_CARD_TEXT) })),
+        hidden.length ? h('p', { key: 'hd', role: 'status', style: { ...warn, margin: 0, fontSize: '0.78rem' } }, t.ansBad(hidden.slice(0, 10).join(', '))) : null,
+        h('button', { key: 'go', type: 'button', disabled: off || !valid, style: { ...tiny, alignSelf: 'flex-start', ...(off || !valid ? { opacity: 0.5 } : null) }, ...ring, onClick: () => saveEdit(c, fields) }, t.baSave)]
+    }
+  } else if (sub.kind === 'comment') {
+    const said = draft(k, 'comment')
+    const hidden = badIn(said)
+    const gate = unblocks(said)
+    const ok = Boolean(said.trim()) && !hidden.length && !gate
+
+    body = [h(SubTitle, { key: 'st', c, t, text: t.baSubComment }),
+      labelBox(t.baCommentLabel, h('textarea', { rows: 4, dir: 'auto', value: said, style: { ...field, resize: 'vertical' }, ...ring, onChange: e => setDraft(k, 'comment', e && e.target ? e.target.value : '', MAX_COMMENT) })),
+      chars(said).length > MAX_COMMENT * 0.8 ? h('span', { key: 'cn', style: { ...muted, fontSize: '0.72rem' } }, t.ansCount(chars(said).length, MAX_COMMENT)) : null,
+      hidden.length ? h('p', { key: 'hd', role: 'status', style: { ...warn, margin: 0, fontSize: '0.78rem' } }, t.ansBad(hidden.slice(0, 10).join(', '))) : null,
+      gate ? h('p', { key: 'gt', role: 'status', style: { ...warn, margin: 0, fontSize: '0.78rem' } }, t.baUnblockWord) : null,
+      gate ? consoleBtn() : null,
+      h('button', { key: 'go', type: 'button', disabled: off || !ok, style: { ...tiny, alignSelf: 'flex-start', ...(off || !ok ? { opacity: 0.5 } : null) }, ...ring, onClick: () => comment(c, said.trim()) }, t.baSend)]
+  } else if (sub.kind === 'block') {
+    body = [h(SubTitle, { key: 'st', c, t, text: t.baMv.block }),
+      h('p', { key: 'q', dir: 'auto', style: { ...bold, ...wrap, fontSize: '0.85rem' } }, t.baConfirmBlock(title)),
+      h('p', { key: 'w', style: { ...muted, margin: 0, fontSize: '0.78rem' } }, t.baBlockWarn),
+      h('div', { key: 'bt', style: { display: 'flex', gap: '0.4rem' } },
+        h('button', { type: 'button', disabled: off, style: tiny, ...ring, onClick: () => { ba.sub = null; doMove(c, sub.m) } }, t.baMv.block),
+        h('button', { type: 'button', style: tiny, ...ring, onClick: goSub(c, '') }, t.baCancel))]
+  } else {
+    // archive or delete
+    const kind = sub.kind
+    const p = ba.prev && ba.prev.key === k && ba.prev.kind === kind ? ba.prev : { state: 'reading' }
+    const word = kind === 'trash' ? t.baTrash : t.baArchive
+    const head = [h(SubTitle, { key: 'st', c, t, text: word }), h('p', { key: 'q', dir: 'auto', style: { ...bold, ...wrap, fontSize: '0.85rem' } }, (kind === 'trash' ? t.baConfirmTrash : t.baConfirmArchive)(title))]
+
+    if (holding) {
+      const f = ba.flow
+
+      body = [...head, h(Guard, { key: 'g', id: f.id }),
+        h('div', { key: 'hold', style: { display: 'flex', alignItems: 'center', gap: '0.6rem' } },
+          h('span', { 'aria-hidden': 'true', style: bold }, t.baHold(f.left)),
+          h('button', { type: 'button', ref: el => { if (el && ba.seq === f.id && f.left === HOLD && el.focus) el.focus() }, style: tiny, ...ring, onClick: undoHold }, t.ansUndo)),
+        h('span', { key: 'lv', 'aria-live': 'polite', style: quiet }, f.left === HOLD || f.left === 3 ? t.baHold(f.left) : '')]
+    } else if (p.state === 'reading') body = [...head, h('p', { key: 'rd', role: 'status', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, t.baPreviewReading)]
+    else if (p.state === 'failed') body = [...head, failed(t, 'pf', 'baPreviewFailed', p.err, warn)]
+    else if (p.data.refusal) body = [...head, h('p', { key: 'rf', role: 'status', style: { ...warn, ...wrap, fontSize: '0.8rem' } }, t.baNo.children), consoleBtn()]
+    else if (p.data.already_archived || p.data.archivable === false) body = [...head, h('p', { key: 'ar', role: 'status', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, t.baAlready)]
+    else {
+      const said2 = (Array.isArray(p.data.consequences) ? p.data.consequences : []).filter(x => isObj(x) && typeof x.text === 'string').slice(0, 6)
+
+      body = [...head,
+        said2.length ? h('ul', { key: 'cs', style: flex('0.2rem', { margin: 0, paddingInlineStart: '1.1rem', ...muted, fontSize: '0.78rem' }) }, said2.map((x, i) => h('li', { key: i, dir: 'auto', style: wrap }, cut(text(x.text), 300)))) : null,
+        h('div', { key: 'bt', style: { display: 'flex', gap: '0.4rem' } },
+          h('button', { type: 'button', disabled: off, style: { ...tiny, borderColor: 'var(--ui-red, var(--ui-stroke-primary))' }, ...ring, onClick: () => startHold(c, kind) }, word),
+          h('button', { type: 'button', style: tiny, ...ring, onClick: goSub(c, '') }, t.baCancel))]
+    }
+  }
+
+  return h('div', { style: flex('0.4rem') },
+    h('div', { 'data-tools': '1', role: 'group', 'aria-label': t.baActionsFor(title), onKeyDown: fixed || holding ? undefined : e => { if (e && e.key === 'Escape' && !e.isComposing) { ba.menu = ''; ba.sub = null; ba.prev = null; tell(); const el = ba.tog.get(k); if (el && el.focus) el.focus() } }, style: { ...flex('0.55rem'), padding: '0.6rem 0.65rem', border: STROKE, borderRadius: '0.6rem', background: PANEL } }, ...body.filter(Boolean)))
+}
+// The card of a new mission: it is staged for your approval, so it names what should be done and who should do it, and says where it will wait.
+function NewCard({ p, t, w, d }) {
+  const x = ba.create
+
+  if (!x || x.ref !== p.ref) return null
+
+  const names = d && d.names ? [...d.names.keys()] : []
+  const list = names.length ? names : [x.who]
+  const hidden = badIn(x.title + x.body)
+  const ok = Boolean(x.title.trim()) && !hidden.length && !ba.busy
+
+  return h('section', { 'aria-label': t.baNewCard, 'data-tools': '1', style: { ...flex('0.55rem'), padding: '0.85rem 1rem', border: STROKE, borderRadius: '0.9rem', background: PANEL, maxWidth: '40rem' } },
+    h('h2', { style: sectionLabel }, t.baNewCard),
+    labelBox(t.baTitleLabel, h('input', { type: 'text', dir: 'auto', value: x.title, style: field, ...ring, onChange: e => editCreate('title', e && e.target ? e.target.value : '', MAX_TITLE) })),
+    labelBox(t.baNewWhat, h('textarea', { rows: 5, dir: 'auto', value: x.body, style: { ...field, resize: 'vertical' }, ...ring, onChange: e => editCreate('body', e && e.target ? e.target.value : '', MAX_ASK) })),
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.6rem' } },
+      labelBox(t.baNewFor, h('select', { value: x.who, style: button, ...ring, onChange: e => editCreate('who', e && e.target ? e.target.value : '') }, ...list.map(n => h('option', { key: n, value: n }, (names.length && d.names.get(n)) || cap1(n))))),
+      labelBox(t.baNewKind, h('select', { value: x.kind, style: button, ...ring, onChange: e => editCreate('kind', e && e.target ? e.target.value : '') }, ...ASK_KINDS.map(n => h('option', { key: n, value: n }, t.baKinds[n])))),
+      labelBox(t.baSubPrio, h('select', { value: String(x.prio), style: button, ...ring, onChange: e => editCreate('prio', Number(e && e.target ? e.target.value : 1)) }, ...[3, 2, 1, 0].map(n => h('option', { key: n, value: String(n) }, t.baPrio[n]))))),
+    hidden.length ? h('p', { role: 'status', style: { ...warn, margin: 0, fontSize: '0.78rem' } }, t.ansBad(hidden.slice(0, 10).join(', '))) : null,
+    chars(x.body).length > MAX_ASK * 0.8 ? h('span', { style: { ...muted, fontSize: '0.72rem' } }, t.ansCount(chars(x.body).length, MAX_ASK)) : null,
+    h('p', { style: { ...muted, margin: 0, fontSize: '0.78rem' } }, t.baNewNote),
+    h('div', { style: { display: 'flex', gap: '0.4rem' } },
+      h('button', { type: 'button', disabled: !ok, style: { ...tiny, ...(ok ? { background: tint(PRIMARY, 10), borderColor: PRIMARY, fontWeight: 700 } : { opacity: 0.5 }) }, ...ring, onClick: sendCreate }, t.baNewGo),
+      btn(t.baCancel, closeCreate, 'x', tiny)))
+}
+// What a card and a column are handed: the menu, the drag of a card (not on a phone, and not while its menu is open: a dragged box takes the mouse from its inputs), the drop on a lane.
+const boardActs = phone => ({
+  toggle: (c, t, w, d) => h(CardTools, { c, t, w, d, part: 'toggle' }),
+  tools: (c, t, w, d) => h(CardTools, { c, t, w, d, part: 'panel' }),
+  drag: c => (phone || ba.busy || ba.flow || ba.menu === ckey(c) || !c.board
+    ? {}
+    : {
+        draggable: true,
+        onDragStart: e => {
+          ba.drag = c
+
+          try {
+            e.dataTransfer.effectAllowed = 'move'
+            e.dataTransfer.setData('text/plain', c.id)
+          } catch (err) {
+            // without the data the drop finds nothing to match and moves nothing
+          }
+        },
+        onDragEnd: () => {
+          ba.drag = null
+          ba.over = ''
+          tell()
+        }
+      }),
+  drop: lane => (phone
+    ? {}
+    : {
+        onDragOver: e => {
+          if (!ba.drag) return
+
+          e.preventDefault()
+
+          if (ba.over !== lane.key) {
+            ba.over = lane.key
+            tell()
+          }
+        },
+        onDrop: e => {
+          if (!ba.drag) return
+
+          const c = ba.drag
+          let said = ''
+
+          try {
+            said = e.dataTransfer.getData('text/plain')
+          } catch (err) {
+            said = ''
+          }
+
+          e.preventDefault()
+          ba.drag = null
+          ba.over = ''
+          tell()
+
+          // only the drag this page started: a file or a text dropped later is not that card
+          if (said === c.id) dropTo(c, lane.key)
+        }
+      }),
+  hot: lane => (ba.drag && ba.over === lane.key ? { borderColor: PRIMARY, borderStyle: 'dashed' } : null)
+})
+// <<< board-actions
+
 // Home: the console's Home without its composer, a block each; a block that fails says one quiet line and the others still show.
 // The brief shows three entries a section and cuts each at 160 characters until the section is opened.
 const LABELS_SHOW = 6
@@ -2609,6 +4354,7 @@ function HomePage() {
       ...body))
 }
 
+
 function Bar() {
   const t = useLang()
   const tickets = useTickets()
@@ -2636,6 +4382,7 @@ const GLYPHS = {
   home: 'M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5',
   waiting: 'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 19.5a2 2 0 0 0 4 0',
   squad: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M3 19c0-3 2.7-5 6-5s6 2 6 5M16 11a2.5 2.5 0 1 0 0-5M17 14c2.5.3 4 2 4 5',
+  projects: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   fold: 'M4 5h16v14H4zM9 5v14'
 }
 const glyph = d =>
@@ -2681,6 +4428,8 @@ export default {
       if (queryClient) queryClient.removeQueries({ queryKey: [ID] })
       STOP = null
       USERS = 0
+      PB_STOP = null
+      PB_USERS = 0
     })
 
     // Each registration on its own: an app lacking one door still gets the others.
@@ -2699,6 +4448,12 @@ export default {
 
       attempt(() => ctx.register({ id: 'home-page', area: ROUTES_AREA, title: STRINGS[browserLang()].homeTitle + SUFFIX, data: { path: HOME_PATH }, render: () => h(HomePage, null) }))
 
+      attempt(() => ctx.register({ id: 'projects-page', area: ROUTES_AREA, title: STRINGS[browserLang()].projectsTitle + SUFFIX, data: { path: PROJECTS_PATH }, render: () => h(ProjectsPage, null) }))
+
+      attempt(() => ctx.register({ id: 'project-page', area: ROUTES_AREA, title: STRINGS[browserLang()].projectsTitle + SUFFIX, data: { path: PROJECT_PATH }, render: () => h(ProjectPage, null) }))
+
+      attempt(() => ctx.register({ id: 'card-page', area: ROUTES_AREA, title: STRINGS[browserLang()].cardTitle + SUFFIX, data: { path: CARD_PATH }, render: () => h(CardPage, null) }))
+
       attempt(() => ctx.register({ id: 'squad-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: SQUAD_PATH }, render: () => h(SquadPage, null) }))
 
       if (STATUSBAR_AREAS && STATUSBAR_AREAS.right) {
@@ -2709,6 +4464,7 @@ export default {
     // Label and theme name are plain data: written at load, again once the console's language is read.
     let drop = null
     let dropSquad = null
+    let dropProjects = null
     let dropHome = null
     let dropTheme = null
     let style = null
@@ -2740,7 +4496,7 @@ export default {
     const root = typeof document === 'object' && document ? document.documentElement : null
     const place = () => {
       if (SIDEBAR_NAV_PREFS_AREA && root && root.dataset && root.dataset.shell === 'portal') {
-        if (!dropOrder) dropOrder = attempt(() => ctx.register({ id: 'order', area: SIDEBAR_NAV_PREFS_AREA, order: 1000, data: { order: [...HOME_FIRST, `${ID}:nav`, `${ID}:squad-nav`] } }))
+        if (!dropOrder) dropOrder = attempt(() => ctx.register({ id: 'order', area: SIDEBAR_NAV_PREFS_AREA, order: 1000, data: { order: [...HOME_FIRST, `${ID}:nav`, `${ID}:projects-nav`, `${ID}:squad-nav`] } }))
       } else if (dropOrder) {
         dropOrder()
         dropOrder = null
@@ -2768,12 +4524,13 @@ export default {
     const row = lang => {
       if (drop) drop()
       if (dropSquad) dropSquad()
+      if (dropProjects) dropProjects()
       if (dropHome) dropHome()
       if (dropTheme) dropTheme()
-      drop = dropSquad = dropHome = dropTheme = null
+      drop = dropSquad = dropProjects = dropHome = dropTheme = null
 
       try {
-        if (style) style.textContent = paperCss({ home: STRINGS[lang].homeTitle + SUFFIX, waiting: STRINGS[lang].title + SUFFIX, squad: STRINGS[lang].squadTitle + SUFFIX })
+        if (style) style.textContent = paperCss({ home: STRINGS[lang].homeTitle + SUFFIX, waiting: STRINGS[lang].title + SUFFIX, squad: STRINGS[lang].squadTitle + SUFFIX, projects: STRINGS[lang].projectsTitle + SUFFIX })
       } catch (err) {
         // the look is optional
       }
@@ -2789,6 +4546,7 @@ export default {
       if (SIDEBAR_NAV_AREA && typeof useQuery === 'function') {
         drop = attempt(() => ctx.register({ id: 'nav', area: SIDEBAR_NAV_AREA, data: { path: PATH, label: STRINGS[lang].title + SUFFIX, codicon: 'bell' } }))
         dropHome = attempt(() => ctx.register({ id: 'home-nav', area: SIDEBAR_NAV_AREA, data: { path: HOME_PATH, label: STRINGS[lang].homeTitle + SUFFIX, codicon: 'home' } }))
+        dropProjects = attempt(() => ctx.register({ id: 'projects-nav', area: SIDEBAR_NAV_AREA, data: { path: PROJECTS_PATH, label: STRINGS[lang].projectsTitle + SUFFIX, codicon: 'folder' } }))
         dropSquad = attempt(() => ctx.register({ id: 'squad-nav', area: SIDEBAR_NAV_AREA, data: { path: SQUAD_PATH, label: STRINGS[lang].squadTitle + SUFFIX, codicon: 'organization' } }))
       }
     }
