@@ -2,7 +2,7 @@
 
 The page half of Mission Control, for people who use the Hermes app against a Hermes host.
 
-- Adds pages for what is **Waiting for you** (with a page per ticket), **Home**, **Your squad** and **Projects** (each project's Kanban board, and a page per card), a count in the status bar, and an optional **Mission Control paper** theme (Settings > Appearance; it is never switched on by itself).
+- Adds pages for what is **Waiting for you** (with a page per ticket), **Home**, **Your squad** (with the agents overview: a pixel-art office with a room per project and a character per agent, drawn on your computer and refreshed every 30 seconds while the page is open; click one to open that agent in Mission Control) and **Projects** (each project's Kanban board, and a page per card), a count in the status bar, and an optional **Mission Control paper** theme (Settings > Appearance; it is never switched on by itself).
 - It needs the **Mission Control** plugin installed on the Hermes host. Without it the pages say so.
 
 ## What it can change
@@ -30,3 +30,7 @@ It talks only to your own Mission Control console on your Hermes host, through t
 ## Updates
 
 There is no automatic update offer. Use Install from Git again with **Force reinstall**.
+
+## Third-party
+
+`plugin.js` contains the office drawing of [Habblaud](https://github.com/marmottajr/habblaud) (MIT licence, Copyright (c) 2026 Márcio Junior) with its wall art, as one generated block. The licence text is the first thing in that block. It reads nothing but the console's GET routes: the office makes no request of its own and stores nothing.
