@@ -2,15 +2,17 @@
 
 The page half of Mission Control, for people who use the Hermes app against a Hermes host.
 
-- Adds pages for what is **Waiting for you** (with a page per ticket), **Home**, **Your squad** (with the agents overview: a pixel-art office with a room per project and a character per agent, drawn on your computer and refreshed every 30 seconds while the page is open; click one to open that agent in Mission Control) and **Projects** (each project's Kanban board, and a page per card), a count in the status bar, and an optional **Mission Control paper** theme (Settings > Appearance; it is never switched on by itself).
+- Adds pages for what is **Waiting for you** (with a page per ticket), **Home**, **Your squad** (with the agents overview: a pixel-art office with a room per project and a character per agent, drawn on your computer and refreshed every 30 seconds while the page is open; click one to open that agent in Mission Control) and **Projects** (a project's Overview with its notes and files, its Kanban board with Archived, Trash and Watching lists, an All projects view, and a page per card), a count in the status bar, and an optional **Mission Control paper** theme (Settings > Appearance; it is never switched on by itself).
 - It needs the **Mission Control** plugin installed on the Hermes host. Without it the pages say so.
 
 ## What it can change
 
-Most of what it shows is read only. It changes things in two ways, each only when you press a button:
+Most of what it shows is read only. It changes things in these ways, each only when you press a button:
 
 - **Your answer to a question marked as a fact question**, in your own words or one of the options offered. You see the exact text first, then have 8 seconds to undo. These answers need **no passkey**. Be aware that the agent asking decides how its question is marked, so read it before you answer. The console limits how many can be sent this way, records each one, and tells you by message when a message channel is set up.
 - **The Projects board**: move a card (from its menu, or by dragging), edit it, assign it, set priority and labels, comment, archive or delete it (you confirm first and have 8 seconds to undo), and stage a new card, which you approve in Mission Control. The console decides each one with your normal sign-in and records it.
+- **Waiting for you**: nudge, park or discard a stuck mission or a blocked question, mark a stuck mission as fine, and reject an approval request (you see the exact payload first, then have 8 seconds to undo). Approving, and anything else the console protects with your passkey, stays in the browser, with a key mark and a line saying why.
+- **Projects**: watch or stop watching a card, and add a new note to a project's Overview.
 
 Approvals, access requests, actions and proposals are not done here, and neither is any move or comment the console protects with your passkey. Each is a button that opens the console in your browser, where the usual passkey rules apply.
 
