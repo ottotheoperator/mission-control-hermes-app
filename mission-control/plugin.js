@@ -1,4 +1,4 @@
-// page-version: 1.18.0 (raise with every change, or the app offers no update)
+// page-version: 1.19.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with narrow exceptions. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -24,7 +24,7 @@ import { createElement as h, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.18.0' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.19.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -137,6 +137,7 @@ const STRINGS = {
     officeRole: 'Agent',
     officeWaiting: n => (n === 1 ? '1 agent is waiting on you' : `${n} agents are waiting on you`),
     officeOpen: n => (n === 1 ? '1 open card' : `${n} open cards`),
+    leadsN: n => (n === 1 ? 'Leads 1 agent' : `Leads ${n} agents`),
     officeLast: (what, when) => (when ? `Last: ${what} · ${when}` : `Last: ${what}`),
     officeNoAddr: 'Open Mission Control in your browser to open an agent.',
     officeOpenAgent: who => `Open ${who} in Mission Control`,
@@ -284,8 +285,6 @@ const STRINGS = {
     baNewNote: 'A new card is staged for your approval first: approve it in Mission Control and Hermes puts it on this board.',
     baNewGo: 'Stage card',
     pvChatHead: 'Quoted from the card, not yet sent:',
-    pvRestoreHint: 'Restoring puts the card back to work, which needs your passkey, so it is done in Mission Control. Nothing was changed.',
-    pvForeverHint: 'Deleting for good needs your passkey, so it is done in Mission Control. Nothing was changed.',
     pvListFailed: 'This list could not be read right now.',
     pvNoteSure: n => `Save "${n}" as a note file in this project's folder?`,
     pvNoteGo: 'Save note',
@@ -407,6 +406,7 @@ const STRINGS = {
     officeRole: 'Agent',
     officeWaiting: n => (n === 1 ? '1 agent wacht op jou' : `${n} agents wachten op jou`),
     officeOpen: n => (n === 1 ? '1 open kaart' : `${n} open kaarten`),
+    leadsN: n => (n === 1 ? 'Leidt 1 agent' : `Leidt ${n} agenten`),
     officeLast: (what, when) => (when ? `Laatst: ${what} · ${when}` : `Laatst: ${what}`),
     officeNoAddr: 'Open Mission Control in je browser om een agent te openen.',
     officeOpenAgent: who => `${who} openen in Mission Control`,
@@ -554,8 +554,6 @@ const STRINGS = {
     baNewNote: 'Een nieuwe kaart wordt eerst klaargezet voor je goedkeuring: keur hem goed in Mission Control en Hermes zet hem op dit bord.',
     baNewGo: 'Kaart klaarzetten',
     pvChatHead: 'Overgenomen uit de kaart, nog niet verstuurd:',
-    pvRestoreHint: 'Herstellen zet de kaart weer aan het werk en dat vraagt je passkey, dus dat gebeurt in Mission Control. Er is niets gewijzigd.',
-    pvForeverHint: 'Voorgoed verwijderen vraagt je passkey, dus dat gebeurt in Mission Control. Er is niets gewijzigd.',
     pvListFailed: 'Deze lijst kon nu niet worden gelezen.',
     pvNoteSure: n => `"${n}" als notitiebestand in de map van dit project opslaan?`,
     pvNoteGo: 'Notitie opslaan',
@@ -677,6 +675,7 @@ const STRINGS = {
     officeRole: 'Agent',
     officeWaiting: n => (n === 1 ? '1 agent attend votre réponse' : `${n} agents attendent votre réponse`),
     officeOpen: n => (n === 1 ? '1 carte ouverte' : `${n} cartes ouvertes`),
+    leadsN: n => (n === 1 ? 'Dirige 1 agent' : `Dirige ${n} agents`),
     officeLast: (what, when) => (when ? `Dernier : ${what} · ${when}` : `Dernier : ${what}`),
     officeNoAddr: 'Ouvrez Mission Control dans votre navigateur pour ouvrir un agent.',
     officeOpenAgent: who => `Ouvrir ${who} dans Mission Control`,
@@ -824,8 +823,6 @@ const STRINGS = {
     baNewNote: "Une nouvelle carte est d’abord soumise à votre approbation : approuvez-la dans Mission Control et Hermes la place sur ce tableau.",
     baNewGo: 'Soumettre la carte',
     pvChatHead: 'Cité de la carte, pas encore envoyé :',
-    pvRestoreHint: "Restaurer remet la carte au travail, ce qui demande votre passkey : cela se fait dans Mission Control. Rien n’a été modifié.",
-    pvForeverHint: "Supprimer définitivement demande votre passkey : cela se fait dans Mission Control. Rien n’a été modifié.",
     pvListFailed: 'Cette liste n’a pas pu être lue pour le moment.',
     pvNoteSure: n => `Enregistrer « ${n} » comme fichier de note dans le dossier de ce projet ?`,
     pvNoteGo: 'Enregistrer la note',
@@ -1108,7 +1105,17 @@ const X = {
     'Watching': 'Gevolgd',
     'You are not watching a mission.': 'Je volgt geen missie.',
     'deleted {when}': 'verwijderd {when}',
-    'not read': 'niet gelezen'
+    'not read': 'niet gelezen',
+    'Chat': 'Chat',
+    'Gateway running': 'Gateway draait',
+    'Gateway stopped': 'Gateway gestopt',
+    'Model': 'Model',
+    'New mission for {name}': 'Nieuwe missie voor {name}',
+    'Not reported by Hermes': 'Niet gemeld door Hermes',
+    'Open agent view': 'Agentweergave openen',
+    'Open recent session': 'Recente sessie openen',
+    'Reports to': 'Rapporteert aan',
+    '{model} via {provider}': '{model} via {provider}'
   },
   fr: {
     'Aging': 'Anciens',
@@ -1347,7 +1354,17 @@ const X = {
     'Watching': 'Suivie',
     'You are not watching a mission.': 'Vous ne suivez aucune mission.',
     'deleted {when}': 'supprimée {when}',
-    'not read': 'non lu'
+    'not read': 'non lu',
+    'Chat': 'Discuter',
+    'Gateway running': 'Passerelle en marche',
+    'Gateway stopped': 'Passerelle arrêtée',
+    'Model': 'Modèle',
+    'New mission for {name}': 'Nouvelle mission pour {name}',
+    'Not reported by Hermes': 'Non signalé par Hermes',
+    'Open agent view': 'Ouvrir la vue de l’agent',
+    'Open recent session': 'Ouvrir la session récente',
+    'Reports to': 'Rattaché à',
+    '{model} via {provider}': '{model} via {provider}'
   }
 }
 // w('English', {slot: value}, 'singular English for a count of one'): the console's text in this page's language, English being the key.
@@ -3208,7 +3225,7 @@ const officeHash = s => {
 // a roster that is not a list throws: it is never "no agents".
 async function officeRead(scope) {
   const ask = p => (typeof p === 'string' ? get(p) : p).then(v => ({ v }), e => ({ e }))
-  const [rs, bs, cr, ad] = await Promise.all([ask(rosterOnce(scope, 'office')), ask('/kanban/boards'), crew().catch(() => ({ looks: new Map(), faces: FACES })), addr()])
+  const [rs, bs, cr, ad, md] = await Promise.all([ask(rosterOnce(scope, 'office')), ask('/kanban/boards'), crew().catch(() => ({ looks: new Map(), faces: FACES })), addr(), modelsRead()])
   const fc = cr.faces
 
   if (rs.e) {
@@ -3245,6 +3262,9 @@ async function officeRead(scope) {
       full: text(p.display_name).slice(0, MAX_LABEL),
       role: look.role || '',
       lead: p.is_default === true,
+      gw: gatewayWord(p.gateway), // agent-cards (M607)
+      model: md ? md.get(p.name) || {} : null, // null: the host's list was not read, so no Model line
+      sess: sessionOf(p.last_activity),
       last: state === 'none' ? lastOf(p.last_activity) : null,
       state,
       title: (state === 'none' || state === 'unknown' ? '' : text(task && task.title) || text(l.line)).slice(0, MAX_TITLE),
@@ -3269,8 +3289,13 @@ async function officeRead(scope) {
   }
 
   const boards = rs.v.complete === false || people.some(p => p.state === 'unknown')
+  // M610: the lead is read from the whole roster, not the shown 40: exactly one is_default agent is the lead; two or none and no lead is claimed.
+  const defaults = all.filter(p => isObj(p) && p.is_default === true)
+  const lead = defaults.length === 1 ? { key: defaults[0].name, who: officeLabel((cr.looks.get(defaults[0].name) || {}).label, defaults[0].display_name, defaults[0].name) } : null
 
-  return { owner: true, people, more: all.length - people.length, rooms, byBoard, boards, roomsRead: !bs.e, faces: fc, url: ad, at: Date.now() / 1000 }
+  for (const q of people) q.lead = Boolean(lead) && q.key === lead.key // the badge follows the same rule
+
+  return { owner: true, people, lead, more: all.length - people.length, rooms, byBoard, boards, roomsRead: !bs.e, faces: fc, url: ad, at: Date.now() / 1000 }
 }
 
 // The snapshot Habblaud's office draws, as the console builds it: a room for the team and one per project, a character per agent in the room of the project its
@@ -3405,10 +3430,11 @@ function OfficeCanvas({ d, t, onOpen }) {
 
 // One card per agent: picture, short name (the lead marked, its open cards counted by the name), role, what it is on, its state, and for a resting agent its last
 // recorded activity. It opens the agent in Mission Control when the console's address is known, and says to open the browser when it is not.
-function OfficeCard({ p, t, url, face, boards, say }) {
+function OfficeCard({ p, t, url, face, boards, say, boss, leads, act = {} }) {
   const word = stateWord(t, p.state, boards)
   const count = p.open ? t.officeOpen(p.open) : ''
   const last = p.last ? t.officeLast(p.last.what, p.last.at > 0 ? ago(t, p.last.at).replace(/ /g, '\u00a0') : '') : ''
+  const w = t.w
   const inner = h('span', { style: { display: 'flex', gap: '0.65rem', alignItems: 'flex-start', minWidth: 0, width: '100%' } },
     h(Face, { who: p.key, name: p.who, src: face }),
     h('span', { style: flex('0.15rem', { flex: 1 }) },
@@ -3416,14 +3442,20 @@ function OfficeCard({ p, t, url, face, boards, say }) {
         h('span', { dir: 'auto', title: p.full && p.full !== p.who ? p.full : undefined, style: { ...wrap, fontWeight: 600 } }, p.who),
         p.open ? h('span', { 'aria-label': count, title: count, style: { ...chip, ...muted, padding: '0 0.4rem', fontSize: '0.7rem' } }, String(p.open)) : null),
       p.role ? h('span', { dir: 'auto', style: { ...wrap, ...muted, fontSize: '0.75rem' } }, p.role) : null,
+      leads ? h('span', { style: { ...muted, fontSize: '0.75rem' } }, t.leadsN(leads)) : null,
+      boss ? h('span', { dir: 'auto', style: { ...wrap, ...muted, fontSize: '0.75rem' } }, `${w('Reports to')} ${boss}`) : null,
       p.title ? h('span', { dir: 'auto', style: { ...wrap, fontSize: '0.875rem' } }, p.title) : null,
       last ? h('span', { dir: 'auto', style: { ...wrap, ...muted, fontSize: '0.8125rem' } }, last) : null,
       h('span', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.2rem' } },
         h('span', { style: { ...chip, color: PRIMARY, background: tint(stateTone(p.state, boards), 18) } }, word),
+        p.gw && p.state !== 'stopped' ? h('span', { style: { ...chip, color: PRIMARY, background: tint(p.gw === 'running' ? GREEN : RED, 14) } }, w(p.gw === 'running' ? 'Gateway running' : 'Gateway stopped')) : null,
         p.lead ? h('span', { style: { ...chip, ...muted } }, t.sLead) : null)))
   const press = url ? null : h('button', { type: 'button', 'aria-label': t.officeOpenAgent(p.who), style: { background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', color: 'inherit', textAlign: 'start', cursor: 'pointer', minWidth: 0, width: '100%' }, ...ring, onClick: say }, inner)
 
-  return h('li', { style: { ...line, padding: '0.75rem', listStyle: 'none', minWidth: 0, background: CARD, display: 'flex' } }, press || asLink(inner, url, t.officeOpenAgent(p.who), { display: 'flex', width: '100%' }))
+  return h('li', { style: { ...line, padding: '0.75rem', listStyle: 'none', minWidth: 0, background: CARD, ...flex('0.6rem') } },
+    press || asLink(inner, url, t.officeOpenAgent(p.who), { display: 'flex', width: '100%' }),
+    p.model ? h('p', { dir: 'auto', style: { ...wrap, ...muted, margin: 0, fontSize: '0.78rem' } }, `${w('Model')}: `, h('span', { style: { color: PRIMARY } }, p.model.model ? (p.model.provider ? w('{model} via {provider}', p.model) : p.model.model) : w('Not reported by Hermes'))) : null,
+    cardButtons(p, t, act))
 }
 
 // The squad page's office part (the page calls it when the office read answered): the count, the canvas, one card per agent and the credit.
@@ -3447,7 +3479,7 @@ function OfficeSection({ d, t, stale }) {
     h(OfficeCanvas, { d, t, onOpen: open }),
     said.say && !d.url ? h('p', { role: 'status', style: warn }, t.officeNoAddr) : null,
     h('ul', { style: { ...ul, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 16rem), 1fr))', gap: '0.5rem' } },
-      d.people.map(p => h(OfficeCard, { key: p.key, p, t, url: agentUrl(d.url, p.key), face: d.faces && d.faces.get ? d.faces.get(p.key) : undefined, boards: d.boards, say }))),
+      d.people.map(p => h(OfficeCard, { key: p.key, p, t, url: agentUrl(d.url, p.key), face: d.faces && d.faces.get ? d.faces.get(p.key) : undefined, boards: d.boards, say, ...orgOf(d, p), act: cardActs(p, () => open(p.key)) }))),
     d.more ? h('p', { style: muted }, t.more(d.more)) : null,
     h('p', { style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.officeCredit, asLink('Habblaud', 'https://github.com/marmottajr/habblaud', 'Habblaud', { textDecoration: 'underline' }), t.officeCredit2))
 }
@@ -3523,6 +3555,60 @@ const stateWord = (t, state, boards) => {
   return boards && state !== 'stopped' && state !== 'unknown' ? t.sNotConfirmed(w) : w
 }
 // <<< parity-squad
+
+// >>> agent-cards (M607): the console's org chart and "Each agent" card, folded into the squad page's own cards. The one new read is the app's own door,
+// `host.request('profiles.list')`, for each agent's model (neither /roster nor /profiles has it); missing or failed means no Model line. No console route is added.
+// The lead is the roster row with is_default and everyone else works under it (the console's rule); with no lead known there is no "Reports to" line.
+const modelsRead = () => {
+  if (typeof host.request !== 'function') return Promise.resolve(null)
+
+  return within(Promise.resolve().then(() => host.request('profiles.list', { include_sessions: false })), LIMIT).then(
+    r => {
+      const m = new Map()
+
+      for (const x of isObj(r) && Array.isArray(r.profiles) ? r.profiles : []) {
+        if (isObj(x) && typeof x.name === 'string') m.set(x.name, { model: text(x.model).trim().slice(0, MAX_LABEL), provider: text(x.provider).trim().slice(0, MAX_LABEL) })
+      }
+
+      return m
+    },
+    () => null
+  )
+}
+// The gateway's own word, from the record squadStateOf reads: 'running' only when it says true, never from a missing record.
+const gatewayWord = g => (isObj(g) && g.available !== false ? (g.running === false ? 'stopped' : g.running === true ? 'running' : '') : '')
+// The newest session's id, for "Open recent session" (no id, no button).
+const sessionOf = a => (isObj(a) && a.available === true ? text(a.session_id).slice(0, 200) : '')
+const orgOf = (d, p) => {
+  if (!d.lead) return {}
+
+  return p.key === d.lead.key ? { leads: d.people.length - 1 + d.more } : { boss: d.lead.who }
+}
+// Each button exists only if the app has its door; none types or sends anything.
+const cardActs = (p, view) => {
+  const chat = typeof host.newChat === 'function'
+  const session = typeof host.openSession === 'function' && p.sess
+
+  return {
+    chat: chat ? () => (answering() ? undefined : Promise.resolve().then(() => host.newChat(p.key)).catch(() => undefined)) : null,
+    session: session ? () => (answering() ? undefined : Promise.resolve().then(() => host.openSession(p.sess, { profile: p.key })).catch(() => undefined)) : null,
+    mission: typeof host.navigate === 'function' ? () => { NAV.newFor = p.key; host.navigate(PROJECTS_PATH) } : null,
+    view
+  }
+}
+function cardButtons(p, t, act) {
+  const w = t.w
+  const tap = { ...button, minHeight: tapMin('2.1rem'), padding: '0 0.7rem', fontSize: '0.8rem' }
+  const kids = [
+    btn(w('Chat'), act.chat, 'chat', { ...tap, fontWeight: 600 }),
+    btn(w('Open recent session'), act.session, 'sess', tap),
+    btn(w('New mission for {name}', { name: p.who }), act.mission, 'mission', { ...tap, flex: '1 1 100%' }),
+    btn(w('Open agent view'), act.view, 'view', { ...tap, flex: '1 1 100%', border: 0, background: 'none', color: 'var(--ui-text-secondary)' })
+  ].filter(Boolean)
+
+  return kids.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: 'auto' } }, ...kids) : null
+}
+// <<< agent-cards
 
 function SquadPage() {
   const t = useLang()
@@ -3833,7 +3919,7 @@ const useWidth = () => {
   return wide
 }
 // The address is the only place a page reads its project or card from; `NAV` carries it for the one click that opens the page, for an app whose hash is late.
-const NAV = { ref: '', id: '', board: '' }
+const NAV = { ref: '', id: '', board: '', newFor: '' } // newFor (M607): the agent a squad card's "New mission for" chose, taken once by the Projects page
 const openProject = ref => (typeof ref === 'string' && ref ? () => { NAV.ref = ref; host.navigate(`${PROJECT_PATH}?ref=${enc(ref)}`) } : null)
 const openCard = (board, id) => (typeof id === 'string' && id ? () => { NAV.id = id; NAV.board = board || ''; host.navigate(`${CARD_PATH}?id=${enc(id)}&board=${enc(board || '')}`) } : null)
 const statusWord = (w, s) => (STATUS_NAME[s] ? w(STATUS_NAME[s]) : s)
@@ -3989,6 +4075,7 @@ function ProjectsPage() {
 
   usePageAnswers(scope)
   useBA(scope, '*all')
+  useEffect(() => () => { NAV.newFor = ''; NEWFOR.note = null }, []) // a request that was never taken, and its note, do not outlive the page
 
   const d = q.data
   const body = []
@@ -3998,9 +4085,17 @@ function ProjectsPage() {
   else {
     body.push(...pbNotes(t, q, d))
 
+    const staging = takeNewFor(d)
+
+    body.push(h(BaNote, { key: 'bn', t, w, url: d.url }))
+
+    if (NEWFOR.note) body.push(h('p', { key: 'nfn', role: 'status', dir: 'auto', style: { ...warn, ...wrap, fontSize: '0.85rem' } }, NEWFOR.note.kind === 'missing' ? t.newForMissing(NEWFOR.note.who) : t.newForKept(NEWFOR.note.who)))
+
+    if (staging) body.push(h(NewCard, { key: 'nc', p: { ref: NEW_REF, board: '' }, t, w, d }))
+
     if (PV.all && d.projects.length && d.okCards) {
       pbReset('*all')
-      body.push(h(BaNote, { key: 'bn', t, w, url: d.url }), allBoards(d, t, w, wide))
+      body.push(allBoards(d, t, w, wide))
     } else if (!d.projects.length) body.push(h('p', { key: 'n', role: 'status', style: muted }, t.projectsEmpty))
     else {
       body.push(h('ul', { key: 'ul', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 21rem), 1fr))', gap: '0.75rem', margin: 0, padding: 0 } }, d.projects.map(p => {
@@ -4227,6 +4322,7 @@ async function overviewRead(ref) {
     color: hex(p.color),
     desc: typeof p.description === 'string' ? clean(p.description, BRIEF_CAP).trim() : '',
     descCut: typeof p.description === 'string' && p.description.length > BRIEF_CAP,
+    raw: typeof p.description === 'string' && p.description.length <= BRIEF_CAP ? p.description : p.description === null || p.description === undefined ? '' : null, pid: text(p.id).slice(0, 200), // the whole About, for its editor (block parity-free)
     slug: text(p.slug).slice(0, 100) || ref,
     archived: p.archived === true,
     board: text(p.board_slug).slice(0, 100),
@@ -4367,7 +4463,7 @@ function OverviewPage() {
     if (d.archived) body.push(h('p', { key: 'ar', role: 'status', style: warn }, w('This project is archived: its notes and folders are kept, and no work starts in it.')))
 
     body.push(
-      section('ab', t.projectAbout, d.desc ? h(Doc, { src: d.desc, k: `ov:${d.ref}`, w }) : h('p', { style: quiet }, w('Nothing written about this project yet. The squad reads it first in a conversation about this project.')), d.descCut ? h('p', { style: { ...quiet, fontSize: '0.75rem' } }, t.ovCutText) : null),
+      section('ab', t.projectAbout, d.desc ? h(Doc, { src: d.desc, k: `ov:${d.ref}`, w }) : h('p', { style: quiet }, w('Nothing written about this project yet. The squad reads it first in a conversation about this project.')), d.descCut ? h('p', { style: { ...quiet, fontSize: '0.75rem' } }, t.ovCutText) : null, h(AboutEdit, { d, t })),
       section('nt', w('Notes'),
         d.notes && d.canNote && !d.archived ? h(NewNote, { d, t, w }) : null,
         !d.notes ? h('p', { role: d.archived || !d.folders.length ? undefined : 'status', style: quiet }, d.archived || !d.folders.length ? w('No notes are read for this project.') : d.notesErr ? w('The notes could not be read: {why}', { why: causeOf(t, d.notesErr) }) : w('The notes could not be read: {why}', { why: d.notesWhy === 'x' ? t.noCause : d.notesWhy }))
@@ -4468,7 +4564,11 @@ const ALLOWED_WRITES = new Set([
   // parity-projects (M604): Watch and Stop watching (the console's own two routes, no passkey) and a new project note (POST only: no edit, rename or delete)
   'POST /kanban/tasks/{id}/watch',
   'DELETE /kanban/tasks/{id}/watch',
-  'POST /projects/{ref}/notes'
+  'POST /projects/{ref}/notes',
+  // parity-passkey-free (M608): Restore and Delete forever of a card in Archived or Trash (the console asks no passkey for these two), and the record of an About edit
+  'POST /kanban/tasks/{id}/restore',
+  'DELETE /kanban/tasks/{id}',
+  'POST /projects/{ref}/edits'
 ])
 // The console's own card moves (board.js CARD_CONTROLS) and the ones it gates: a card that waits on you (Triage, Scheduled, Blocked) or is Done is resumed with the passkey.
 const BLOCKING = { id: 'block', to: 'blocked', sure: true }
@@ -4494,7 +4594,7 @@ const setDraft = (k, f, v, n) => {
 const dropDrafts = (k, ...fs) => fs.forEach(f => ba.drafts.delete(`${k}|${f}`))
 const bq = board => (board ? `?board=${enc(board)}` : '')
 const taskPath = c => `/kanban/tasks/${enc(c.id)}`
-const routeOf = (verb, path) => (dotted(path) ? `${verb} /refused` : `${verb} ${path.split('?')[0].replace(/^\/kanban\/tasks\/[^/]+(?=$|\/(?:reassign|comments|labels|archive|trash|watch)$)/, '/kanban/tasks/{id}').replace(/^\/projects\/[^/]+\/notes$/, '/projects/{ref}/notes')}`)
+const routeOf = (verb, path) => (dotted(path) ? `${verb} /refused` : `${verb} ${path.split('?')[0].replace(/^\/kanban\/tasks\/[^/]+(?=$|\/(?:reassign|comments|labels|archive|trash|watch|restore)$)/, '/kanban/tasks/{id}').replace(/^\/projects\/[^/]+\/(notes|edits)$/, '/projects/{ref}/$1')}`)
 // The one place a write leaves this file: one request, no retry.
 async function door(verb, path, body) {
   if (!ALLOWED_WRITES.has(routeOf(verb, path))) throw new Error('this page does not write there')
@@ -4878,6 +4978,22 @@ const openCreate = (p, d) => redo(() => {
   ba.create = ba.create && ba.create.ref === p.ref ? ba.create : { ref: p.ref, board: p.board, proj: p.ref, boards: Object.fromEntries(((d && d.projects) || []).map(q => [q.ref, q.board])), tmpl: '', title: '', body: '', who: names.includes('default') ? 'default' : names[0] || 'default', prio: 1, kind: ASK_KINDS[0], key: idem(), failed: false }
 })
 const closeCreate = redo(() => { ba.create = null })
+// "New mission for <agent>" from a squad card: the Projects page opens the ordinary New card form once, that agent chosen, no project. It only stages (POST /native-dispatches).
+const NEW_REF = '*new'
+const NEWFOR = { note: null }
+const takeNewFor = d => {
+  const who = NAV.newFor
+  const names = d && d.names ? [...d.names.keys()] : []
+
+  NAV.newFor = ''
+
+  // M610: an agent the app's list does not hold is never swapped for another one, and a draft in progress is never replaced: the smaller, safer choice is to keep the draft and say so.
+  if (who && names.length && !names.includes(who)) NEWFOR.note = { kind: 'missing', who }
+  else if (who && ba.create && (ba.create.title || ba.create.body)) NEWFOR.note = { kind: 'kept', who }
+  else if (who) { NEWFOR.note = null; ba.create = { ref: NEW_REF, board: '', proj: '', boards: Object.fromEntries(((d && d.projects) || []).map(q => [q.ref, q.board])), tmpl: '', title: '', body: '', who, prio: 1, kind: ASK_KINDS[0], key: idem(), failed: false } }
+
+  return Boolean(ba.create && ba.create.ref === NEW_REF)
+}
 const editCreate = (f, v, n) => {
   const x = ba.create
 
@@ -5347,25 +5463,19 @@ async function listsRead(p) {
 }
 function PvList({ view, p, d, t, w, wq }) {
   const scope = useScope()
+
+  pfScope(scope, p.ref)
+  useEffect(() => pfLeave, [])
   const lq = useQuery({ queryKey: [ID, 'plists', scope, p.ref], queryFn: () => listsRead(p), enabled: view !== 'watching', staleTime: 30000, refetchOnWindowFocus: false, retry: 0 })
   const L = lq.data
   const name = x => (d.names && d.names.get(x)) || cap1(x)
-  const sayHint = (c, kind) => (PV.hint === `${kind}:${ckey(c)}`
-    ? h('div', { key: 'h', role: 'status', style: { ...flex('0.3rem'), padding: '0.5rem 0.65rem', border: STROKE, borderRadius: '0.6rem', background: PANEL } },
-      h('p', { dir: 'auto', style: { ...bold, fontSize: '0.8rem', display: 'flex', alignItems: 'flex-start', gap: '0.4rem' } }, keyMark(), h('span', null, kind === 'restore' ? t.pvRestoreHint : t.pvForeverHint)),
-      d.url ? btn(t.openConsole, goTo(missionLink(d.url, c.board, c.id)), 'oc', { ...tiny, alignSelf: 'flex-start' }) : null)
-    : null)
-  const hintBtn = (c, kind, label) => h('button', { key: kind, type: 'button', 'aria-expanded': PV.hint === `${kind}:${ckey(c)}` ? 'true' : 'false', style: { ...tiny, ...(kind === 'forever' ? { color: 'var(--ui-red, var(--ui-text-secondary))' } : null) }, ...ring, onClick: redo(() => { PV.hint = PV.hint === `${kind}:${ckey(c)}` ? '' : `${kind}:${ckey(c)}` }) }, label)
-  // Deleting for good is never done here (the console asks for the passkey): no button that can only bounce, the way to the console instead.
-  const foreverHint = c => h('span', { key: 'forever', 'data-handoff': 'passkey', style: { ...muted, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem' } }, keyMark(), h('span', { dir: 'auto' }, t.ptForeverKey),
-    d.url ? btn(t.openConsole, goTo(missionLink(d.url, c.board, c.id)), 'ocf', { ...tiny }) : null)
   const item = (c, sub, actions) => h('li', { key: ckey(c), style: { ...flex('0.4rem'), listStyle: 'none', padding: '0.6rem 0.75rem', border: STROKE, borderRadius: '0.75rem', background: CARD } },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' } },
       h('span', { style: flex('0.1rem', { flex: '1 1 12rem' }) },
         asLink(c.title || t.cardUntitled, openCard(c.board, c.id), c.title || t.cardUntitled, { fontWeight: 600, fontSize: '0.92rem' }),
         sub ? h('span', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.75rem' } }, sub) : null),
       ...actions),
-    actions.length ? sayHint(c, 'restore') : null)
+    actions.length ? pfPanel(c, t) : null)
   const list = (rows, empty) => (rows.length ? h('ul', { key: 'ul', style: flex('0.5rem', { margin: 0, padding: 0 }) }, rows) : h('p', { key: 'em', role: 'status', style: muted }, empty))
   const subOf = (who, at) => [who ? name(who) : '', at > 0 ? ago(t, at) : ''].filter(Boolean).join(' · ')
   let head
@@ -5385,17 +5495,17 @@ function PvList({ view, p, d, t, w, wq }) {
     if (view === 'archived') {
       head = w('Missions taken off the board. They keep their history; restore one to put it back on the board.')
       body = loading || (L.errA ? failed(t, 'e', 'pvListFailed', L.errA, warn)
-        : list(L.archived.map(c => item(c, subOf(c.who, c.at), [hintBtn(c, 'restore', w('Restore'))])), w('No archived missions.')))
+        : list(L.archived.map(c => item(c, subOf(c.who, c.at), [pfRestoreBtn(c, t), pfForeverBtn(c, t)])), w('No archived missions.')))
     } else {
       head = w('Missions you deleted. Restore one to put it back on the board, or delete it forever.')
       body = loading || (L.errT ? failed(t, 'e', 'pvListFailed', L.errT, warn)
-        : [list(L.trash.map(r => item(r, [subOf(r.who, 0), r.at > 0 ? w('deleted {when}', { when: ago(t, r.at) }) : ''].filter(Boolean).join(' · '), [hintBtn(r, 'restore', w('Restore')), foreverHint(r)])), w('Trash is empty.')),
+        : [list(L.trash.map(r => item(r, [subOf(r.who, 0), r.at > 0 ? w('deleted {when}', { when: ago(t, r.at) }) : ''].filter(Boolean).join(' · '), [pfRestoreBtn(r, t), pfForeverBtn(r, t)])), w('Trash is empty.')),
           ...L.unver.map(r => h('p', { key: `u:${r.id}`, dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.8rem', margin: 0 } }, `${r.title || r.id}: ${r.why || w('not read')}`))])
     }
   }
 
   return h('section', { key: 'pv', 'aria-label': view === 'watching' ? w('Watching') : view === 'archived' ? w('Archived missions') : w('Trash'), style: flex('0.6rem') },
-    h('p', { style: { ...muted, margin: 0, fontSize: '0.8rem' } }, head), body)
+    h('p', { style: { ...muted, margin: 0, fontSize: '0.8rem' } }, head), pfNote(t), body)
 }
 function NewNote({ d, t, w }) {
   const n = NT
@@ -5432,6 +5542,256 @@ function NewNote({ d, t, w }) {
   return h('div', { key: 'nn', style: flex('0.5rem') }, said, form)
 }
 // <<< parity-projects
+
+// >>> parity-passkey-free (M608): Restore and Delete forever of a card in Archived or Trash, and Edit About on the Overview. The owner decided that the console asks no passkey for
+// these three (from the browser or this app: the console cannot tell them apart). Each is one press, one confirm line, one request, never retried, never from a timer or a page load.
+// The two card writes go through `door` (the allow-list above: POST .../restore and DELETE .../{id}); the console decides and its own words are shown as they come (a limit, a card not in Trash).
+// About is written by Hermes itself (`projects.update`, the way the console's own editor does it, through the app's gateway door) and then recorded in the console's log (POST /projects/{ref}/edits).
+const PF_ABOUT_MAX = 20000
+// M610: the state belongs to one project in one scope (profile and gateway): `scope` is checked on every render, and a banner, a confirm line or a draft never moves to another.
+const PF = { scope: '', key: '', kind: '', typed: '', busy: false, said: null, done: new Set(), about: { scope: '', ref: '', open: false, step: 'edit', draft: '', busy: false, said: null } }
+const pfScope = (scope, ref) => {
+  if (PF.scope !== `${scope}|${ref}` && !PF.busy) Object.assign(PF, { scope: `${scope}|${ref}`, key: '', typed: '', said: null, done: new Set() })
+}
+const pfLeave = () => { PF.said = null; PF.key = ''; PF.typed = ''; PF.done = new Set(); PF.scope = '' }
+const pfClean = err => {
+  const raw = String((isObj(err) && err.message) || err || '')
+  let msg = raw
+  const j = /\{[\s\S]*\}/.exec(raw)
+
+  if (j) {
+    try {
+      const d = JSON.parse(j[0])
+      const x = isObj(d) ? (isObj(d.detail) ? d.detail.message : d.detail) : null
+
+      if (typeof x === 'string' && x) msg = x
+    } catch (e) {
+      msg = raw
+    }
+  }
+
+  return cut(msg.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim(), 300)
+}
+const pfOpen = (kind, c) => {
+  if (PF.busy) return
+
+  Object.assign(PF, { key: ckey(c), kind, typed: '', said: null })
+  tell()
+}
+const pfShut = () => {
+  if (PF.busy) return
+
+  PF.key = ''
+  tell()
+}
+async function pfGo(c) {
+  if (PF.busy || PF.key !== ckey(c) || (PF.kind === 'forever' && PF.typed.trim().toLowerCase() !== 'delete')) return
+
+  const kind = PF.kind
+  const at = PF.scope
+  let result = 'ok'
+  let err = null
+
+  PF.busy = true
+  PF.said = null
+  tell()
+
+  try {
+    await (kind === 'restore' ? door('POST', `${taskPath(c)}/restore${bq(c.board)}`) : door('DELETE', `${taskPath(c)}${bq(c.board)}`))
+  } catch (e) {
+    result = baKind(e)
+    err = e
+  }
+
+  if (PF.scope === at) { // the list was left or the scope changed meanwhile: nothing is shown on another project's list
+    PF.said = { kind: result, what: kind, title: c.title, err }
+    if (result === 'ok') PF.done.add(ckey(c)) // the row reads Done, and cannot be pressed again, until the lists are read again
+  }
+
+  PF.key = ''
+  PF.busy = false
+  tell()
+
+  if (queryClient && queryClient.refetchQueries) for (const k of ['pboard', 'card', 'pwatch', 'plists']) queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' })
+}
+const pfDoneBtn = (c, t) => (PF.done.has(ckey(c)) ? h('button', { key: 'done', type: 'button', disabled: true, style: { ...tiny, opacity: 0.6 } }, t.pfDone) : null)
+const pfRestoreBtn = (c, t) => pfDoneBtn(c, t) || h('button', { key: 'restore', type: 'button', disabled: PF.busy, 'aria-label': `${t.pfRestore}: ${c.title || t.cardUntitled}`, style: tiny, ...ring, onClick: () => pfOpen('restore', c) }, t.pfRestore)
+const pfForeverBtn = (c, t) => (PF.done.has(ckey(c)) ? null : h('button', { key: 'forever', type: 'button', disabled: PF.busy, 'aria-label': `${t.pfForever}: ${c.title || t.cardUntitled}`, style: { ...tiny, color: 'var(--ui-red, var(--ui-text-secondary))' }, ...ring, onClick: () => pfOpen('forever', c) }, t.pfForever))
+// The confirm line under the row it is about. Delete forever asks for the word "delete" typed, as it cannot be undone.
+const pfPanel = (c, t) => {
+  if (PF.key !== ckey(c)) return null
+
+  const forever = PF.kind === 'forever'
+  const ok = !PF.busy && (!forever || PF.typed.trim().toLowerCase() === 'delete')
+  const title = c.title || t.cardUntitled
+
+  return h('div', { key: 'pf', 'data-tools': '1', style: { ...flex('0.45rem'), padding: '0.6rem 0.75rem', border: STROKE, borderRadius: '0.6rem', background: PANEL } },
+    h('p', { dir: 'auto', style: { ...bold, ...wrap, fontSize: '0.85rem' } }, forever ? t.pfSureForever(title) : t.pfSureRestore(title)),
+    forever ? labelBox(t.pfType, h('input', { type: 'text', dir: 'auto', autoComplete: 'off', value: PF.typed, autoFocus: true, style: { ...field, maxWidth: '14rem' }, ...ring, onChange: e => { PF.typed = capTo(e && e.target ? String(e.target.value) : '', 20); tell() } })) : null,
+    h('div', { style: { display: 'flex', gap: '0.4rem' } },
+      h('button', { type: 'button', disabled: !ok, autoFocus: !forever, 'aria-label': `${forever ? t.pfForever : t.pfRestore}: ${title}`, style: { ...tiny, ...(ok ? { background: tint(PRIMARY, 10), borderColor: PRIMARY, fontWeight: 700 } : { opacity: 0.5 }) }, ...ring, onClick: () => pfGo(c) }, forever ? t.pfForever : t.pfRestore),
+      h('button', { type: 'button', disabled: PF.busy, style: tiny, ...ring, onClick: pfShut }, t.baCancel)))
+}
+// The last result, above the list: done, or the console's own words (a limit, "move it to Trash first"), or that it may or may not have gone.
+const pfNote = t => {
+  const s = PF.said
+
+  if (!s) return null
+  if (s.kind === 'ok') return h('p', { key: 'pfn', role: 'status', dir: 'auto', style: { ...bold, ...wrap, fontSize: '0.85rem' } }, s.what === 'restore' ? t.pfOkRestore(s.title) : t.pfOkForever(s.title))
+
+  const why = s.kind === 'unsure' ? t.pfUnsure : pfClean(s.err) || t.noCause
+
+  return h('p', { key: 'pfn', role: 'status', dir: 'auto', style: { ...warn, ...wrap, fontSize: '0.85rem' } }, `${s.title || ''}: ${t.pfNot} ${why}`)
+}
+async function pfSaveAbout(d) {
+  const a = PF.about
+  const after = a.draft.trim()
+
+  if (a.busy || !d.pid || typeof d.raw !== 'string' || !host || typeof host.request !== 'function' || badIn(a.draft).length || chars(a.draft).length > PF_ABOUT_MAX || after === d.raw.trim()) return
+
+  let result = 'ok'
+  let err = null
+
+  a.busy = true
+  a.said = null
+  tell()
+
+  try {
+    await within(host.request('projects.update', { id: d.pid, description: after }), BA_LIMIT)
+  } catch (e) {
+    result = isObj(e) && Number.isFinite(e.code) ? 'fail' : baKind(e) // a gateway error with its own code is a plain no; no reply at all may have been done
+    err = e
+  }
+
+  if (result === 'ok') {
+    try {
+      await door('POST', `/projects/${enc(d.ref)}/edits`, { action: 'notes', before: d.raw, after })
+    } catch (e) {
+      result = 'log'
+    }
+
+    a.open = false
+  }
+
+  a.said = { kind: result, err }
+  a.step = 'edit'
+  a.busy = false
+  tell()
+
+  if (result === 'ok' || result === 'log') {
+    if (queryClient && queryClient.refetchQueries) queryClient.refetchQueries({ queryKey: [ID, 'overview'], type: 'active' })
+  }
+}
+function AboutEdit({ d, t }) {
+  const a = PF.about
+  const scope = useScope()
+
+  useEffect(() => () => { if (!PF.about.busy) Object.assign(PF.about, { scope: '', ref: '', open: false, step: 'edit', draft: '', said: null }) }, [])
+
+  if ((a.ref !== d.ref || a.scope !== scope) && !a.busy) Object.assign(a, { ref: d.ref, scope, open: false, step: 'edit', draft: '', said: null })
+
+  const can = typeof d.raw === 'string' && Boolean(d.pid) && !d.archived && Boolean(host) && typeof host.request === 'function'
+  const bad = badIn(a.draft)
+  const ok = can && !a.busy && !bad.length && chars(a.draft).length <= PF_ABOUT_MAX && a.draft.trim() !== (d.raw || '').trim()
+  const s = a.said
+  const said = s
+    ? h('p', { key: 'sd', role: 'status', dir: 'auto', style: { ...(s.kind === 'ok' || s.kind === 'log' ? bold : warn), ...wrap, fontSize: '0.85rem' } },
+      s.kind === 'ok' ? t.pfAboutOk : s.kind === 'log' ? t.pfAboutLog : `${t.pfAboutNot} ${s.kind === 'unsure' ? t.pfUnsure : pfClean(s.err) || t.noCause}`)
+    : null
+  let form = null
+
+  if (!can) form = d.archived ? null : d.descCut ? h('p', { key: 'cut', style: { ...muted, margin: 0, fontSize: '0.78rem' } }, t.pfAboutLong) : null
+  else if (!a.open) form = btn(t.pfAboutEdit, redo(() => { Object.assign(a, { open: true, step: 'edit', draft: d.raw, said: null }) }), 'ae', { ...button, alignSelf: 'flex-start' })
+  else if (a.step === 'sure') {
+    form = h('div', { key: 'sure', style: { ...flex('0.5rem'), padding: '0.7rem 0.8rem', border: STROKE, borderRadius: '0.7rem', background: PANEL } },
+      h('p', { dir: 'auto', style: { ...bold, ...wrap, fontSize: '0.85rem' } }, t.pfAboutSure),
+      h('div', { style: { display: 'flex', gap: '0.4rem' } },
+        h('button', { type: 'button', disabled: !ok, style: { ...tiny, ...(ok ? { background: tint(PRIMARY, 10), borderColor: PRIMARY, fontWeight: 700 } : { opacity: 0.5 }) }, ...ring, onClick: () => pfSaveAbout(d) }, t.pfAboutGo),
+        h('button', { type: 'button', disabled: a.busy, style: tiny, ...ring, onClick: redo(() => { a.step = 'edit' }) }, t.baBack)))
+  } else {
+    form = h('div', { key: 'form', 'data-tools': '1', style: { ...flex('0.5rem'), padding: '0.7rem 0.8rem', border: STROKE, borderRadius: '0.7rem', background: PANEL } },
+      labelBox(t.projectAbout, h('textarea', { rows: 8, dir: 'auto', value: a.draft, style: { ...field, resize: 'vertical' }, ...ring, onChange: e => { a.draft = capTo(e && e.target ? String(e.target.value) : '', PF_ABOUT_MAX * 5); tell() } })), // the draft may pass the limit: the message says so and Save stays off, nothing is cut quietly
+      chars(a.draft).length > PF_ABOUT_MAX ? h('p', { key: 'tl', role: 'status', style: { ...warn, margin: 0, fontSize: '0.78rem' } }, t.pfAboutTooLong(chars(a.draft).length, PF_ABOUT_MAX)) : null,
+      bad.length ? h('p', { role: 'status', style: { ...warn, margin: 0, fontSize: '0.78rem' } }, t.ansBad(bad.slice(0, 10).join(', '))) : null,
+      chars(a.draft).length > PF_ABOUT_MAX * 0.8 ? h('span', { style: { ...muted, fontSize: '0.72rem' } }, t.ansCount(chars(a.draft).length, PF_ABOUT_MAX)) : null,
+      h('div', { style: { display: 'flex', gap: '0.4rem' } },
+        h('button', { type: 'button', disabled: !ok, style: { ...tiny, ...(ok ? null : { opacity: 0.5 }) }, ...ring, onClick: redo(() => { a.step = 'sure' }) }, t.baSave),
+        h('button', { type: 'button', disabled: a.busy, style: tiny, ...ring, onClick: redo(() => { a.open = false }) }, t.baCancel)))
+  }
+
+  return said || form ? h('div', { key: 'ae', style: flex('0.5rem') }, said, form) : null
+}
+const PFW = {
+  en: {
+    pfRestore: 'Restore',
+    pfForever: 'Delete forever',
+    pfSureRestore: n => `Restore "${n}"? It goes back on the board as To do.`,
+    pfSureForever: n => `Delete "${n}" forever? Its comments, events and runs go with it. This cannot be undone.`,
+    pfType: 'Type delete to confirm',
+    pfOkRestore: n => `Restored "${n}" to To do.`,
+    pfOkForever: n => `Deleted "${n}" forever.`,
+    pfNot: 'Not done.',
+    pfUnsure: 'No reply came back, so it may have been done. Read the list again before trying once more.',
+    pfAboutEdit: 'Edit',
+    pfAboutSure: 'Save this as the project’s About? Hermes and the squad read it first in a conversation about this project.',
+    pfAboutGo: 'Save About',
+    pfAboutOk: 'Saved in Hermes.',
+    pfAboutLog: 'Saved in the Hermes this app is connected to; the console could not record it (is the app connected to the same host?).',
+    pfAboutNot: 'Not saved.',
+    pfAboutLong: 'This About is too long to edit here: edit it in Mission Control.',
+    pfAboutTooLong: (n, max) => `This text is too long (${n} of ${max} characters). Shorten it to save; nothing was cut.`,
+    pfDone: 'Done',
+    newForMissing: n => `${n} is not in this app's list of agents, so no new mission was started for them.`,
+    newForKept: n => `Your new mission draft was kept. To start one for ${n}, finish or cancel it first.`
+  },
+  nl: {
+    pfRestore: 'Herstellen',
+    pfForever: 'Voorgoed verwijderen',
+    pfSureRestore: n => `"${n}" herstellen? Hij komt terug op het bord als To do.`,
+    pfSureForever: n => `"${n}" voorgoed verwijderen? De opmerkingen, gebeurtenissen en runs gaan mee. Dit kan niet ongedaan worden gemaakt.`,
+    pfType: 'Typ delete om te bevestigen',
+    pfOkRestore: n => `"${n}" hersteld naar To do.`,
+    pfOkForever: n => `"${n}" voorgoed verwijderd.`,
+    pfNot: 'Niet gedaan.',
+    pfUnsure: 'Er kwam geen antwoord, dus het kan gelukt zijn. Lees de lijst opnieuw voor je het nog eens probeert.',
+    pfAboutEdit: 'Bewerken',
+    pfAboutSure: 'Dit opslaan als de Over-tekst van het project? Hermes en het team lezen het eerst in een gesprek over dit project.',
+    pfAboutGo: 'Over opslaan',
+    pfAboutOk: 'Opgeslagen in Hermes.',
+    pfAboutLog: 'Opgeslagen in de Hermes waarmee deze app verbonden is; de console kon het niet noteren (is de app met dezelfde host verbonden?).',
+    pfAboutNot: 'Niet opgeslagen.',
+    pfAboutLong: 'Deze Over-tekst is te lang om hier te bewerken: doe het in Mission Control.',
+    pfAboutTooLong: (n, max) => `Deze tekst is te lang (${n} van ${max} tekens). Kort hem in om op te slaan; er is niets afgeknipt.`,
+    pfDone: 'Klaar',
+    newForMissing: n => `${n} staat niet in de lijst met agenten van deze app, dus er is geen nieuwe missie voor die agent gestart.`,
+    newForKept: n => `Je concept voor een nieuwe missie is bewaard. Rond het af of annuleer het om er een voor ${n} te starten.`
+  },
+  fr: {
+    pfRestore: 'Restaurer',
+    pfForever: 'Supprimer définitivement',
+    pfSureRestore: n => `Restaurer « ${n} » ? Elle revient sur le tableau en To do.`,
+    pfSureForever: n => `Supprimer « ${n} » définitivement ? Ses commentaires, événements et exécutions partent avec. Cette action est irréversible.`,
+    pfType: 'Tapez delete pour confirmer',
+    pfOkRestore: n => `« ${n} » restaurée en To do.`,
+    pfOkForever: n => `« ${n} » supprimée définitivement.`,
+    pfNot: 'Non effectué.',
+    pfUnsure: 'Aucune réponse n’est revenue : cela a peut-être été fait. Relisez la liste avant de réessayer.',
+    pfAboutEdit: 'Modifier',
+    pfAboutSure: 'Enregistrer ceci comme « À propos » du projet ? Hermes et l’équipe le lisent en premier dans une conversation sur ce projet.',
+    pfAboutGo: 'Enregistrer',
+    pfAboutOk: 'Enregistré dans Hermes.',
+    pfAboutLog: 'Enregistré dans le Hermes auquel cette app est connectée ; la console n’a pas pu le noter (l’app est-elle connectée au même hôte ?).',
+    pfAboutNot: 'Non enregistré.',
+    pfAboutLong: 'Ce texte est trop long pour être modifié ici : faites-le dans Mission Control.',
+    pfAboutTooLong: (n, max) => `Ce texte est trop long (${n} sur ${max} caractères). Raccourcissez-le pour enregistrer ; rien n’a été coupé.`,
+    pfDone: 'Terminé',
+    newForMissing: n => `${n} ne figure pas dans la liste d’agents de cette app : aucune nouvelle mission n’a été lancée pour cet agent.`,
+    newForKept: n => `Votre brouillon de nouvelle mission a été conservé. Terminez-le ou annulez-le pour en lancer une pour ${n}.`
+  }
+}
+
+for (const k of ['en', 'nl', 'fr']) Object.assign(STRINGS[k], PFW[k])
+// <<< parity-passkey-free
 
 // >>> parity-tickets-write (M602): the five writes of My Tickets, and nothing else in this block. Each is one ordinary console route with the owner's sign-in, sent once after
 // one press (Park, Discard and Reject after 8 seconds with an Undo, as the console holds them; Nudge and It's fine at once, as the console sends them), never from a timer
@@ -5586,7 +5946,6 @@ const PTS = {
     ptLimit: 'Too many tries just now. Try again in a little while.',
     ptRefused: 'Mission Control did not accept this.',
     ptCancelled: verb => `${verb} was cancelled: the ticket changed while you waited. Nothing was sent.`,
-    ptForeverKey: 'Needs your passkey — open in Mission Control',
     ptNeedTitle: 'Add a title first.',
     ptWhyHere: 'The two buttons that open Mission Control are off: its address is not known yet.',
     ptWhyReject: 'Reject needs this payload’s id and hash, and the console did not send them.',
@@ -5604,7 +5963,6 @@ const PTS = {
     ptLimit: 'Even te veel pogingen. Probeer het zo nog eens.',
     ptRefused: 'Mission Control nam dit niet aan.',
     ptCancelled: verb => `${verb} is geannuleerd: het ticket veranderde terwijl je wachtte. Er is niets verstuurd.`,
-    ptForeverKey: 'Vraagt je passkey — open in Mission Control',
     ptNeedTitle: 'Voeg eerst een titel toe.',
     ptWhyHere: 'De twee knoppen die Mission Control openen staan uit: het adres is nog niet bekend.',
     ptWhyReject: 'Weigeren heeft de id en de hash van deze inhoud nodig, en de console stuurde ze niet mee.',
@@ -5622,7 +5980,6 @@ const PTS = {
     ptLimit: 'Trop d’essais à l’instant. Réessayez dans un moment.',
     ptRefused: 'Mission Control n’a pas accepté cela.',
     ptCancelled: verb => `${verb} : annulé. Le ticket a changé pendant l’attente, rien n’a été envoyé.`,
-    ptForeverKey: 'Demande votre passkey — ouvrez Mission Control',
     ptNeedTitle: 'Ajoutez d’abord un titre.',
     ptWhyHere: 'Les deux boutons qui ouvrent Mission Control sont inactifs : son adresse n’est pas encore connue.',
     ptWhyReject: 'Refuser demande l’identifiant et le hash de ce contenu, et la console ne les a pas envoyés.',
