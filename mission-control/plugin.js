@@ -1,4 +1,4 @@
-// page-version: 1.20.1 (raise with every change, or the app offers no update)
+// page-version: 1.21.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with narrow exceptions. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -11,6 +11,8 @@
 // like the console's board: move a card (a menu, or drag on a wide window), comment, assign, set the priority and labels, edit, archive, delete, stage a new card.
 // Each of those is one ordinary console route with the owner's sign-in, sent once after one click (the block marked "board-actions" holds them, and the allowed
 // list). What the console gates behind the passkey is never tried here: it is "Open in the console".
+// "Docs" (M620) is the console's shelf and reader (GET /docs; its two own notes, opened and pinned, block "docs-shelf"). "Hire a team mate" and "Manage your staff" (M621,
+// block "staff-screens") are screens of this app: none of their routes asks a passkey on the server, and a soul change still waits for the owner's approval.
 // "Your squad" (M599) opens with an agents overview: it draws the console's pixel office (a room per project, a character per agent) on a canvas with Habblaud's engine, embedded in the generated
 // "habblaud-engine" block at the end of this file (scripts/build_app_office.py), and the console's who-reports-to-whom tree of agent cards under it (GET /roster, /kanban/boards); GET only.
 // Data: the console's own GET routes through ctx.rest. Server and agent text (a briefing too) is only ever a React child; no innerHTML, no eval, no
@@ -24,7 +26,7 @@ import { createElement as h, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.20.1' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.21.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -875,6 +877,18 @@ const langOf = code => {
 // key the plural English; the one row the console has no text for is the last). tests/test_m579_app_design_parity.py checks every row against the catalogs.
 const X = {
   nl: {
+    'This table is cut: at most {rows} rows and {cols} columns are shown.': 'Deze tabel is ingekort: hooguit {rows} rijen en {cols} kolommen worden getoond.',
+    'No documents yet.': 'Nog geen documenten.',
+    'Clear filters': 'Filters wissen',
+    'Only the first {n} lines are shown here.': 'Hier staan alleen de eerste {n} regels.',
+    'Hiring {name}. This can take several minutes. You can leave this page; the result is shown here.': '{name} wordt aangenomen. Dit kan enkele minuten duren. Je kunt deze pagina verlaten; het resultaat verschijnt hier.',
+    '{why}. {name} may still be being made. Check the squad before trying again.': '{why}. {name} wordt mogelijk nog gemaakt. Kijk eerst in je team voor je het opnieuw probeert.',
+    'Waiting for: {what}. The buttons here work again when it is done.': 'Bezig: {what}. De knoppen hier werken weer als het klaar is.',
+    'hiring {name}': '{name} aannemen',
+    'writing a description': 'een beschrijving schrijven',
+    'saving a change': 'een wijziging opslaan',
+    'Leave': 'Weggaan',
+    'You have changes that are not saved. Leave them behind?': 'Je hebt wijzigingen die niet zijn opgeslagen. Toch weggaan?',
     'Cancel': 'Annuleren',
     'Turn off': 'Uitzetten',
     'Turn on': 'Aanzetten',
@@ -1518,9 +1532,187 @@ const X = {
     'About this activity': 'Over deze activiteit',
     'The newest {shown} of {n} audit events the trail attributes to this profile: the row names it as the actor, or the item it acted on is its own task or staged decision. The whole trail is on Activity.': 'De nieuwste {shown} van {n} auditgebeurtenis die het spoor aan dit profiel toeschrijft: de rij noemt het als actor, of het item waarop het handelde is zijn eigen taak of klaargezette beslissing. Het hele spoor staat bij Activiteit. || De nieuwste {shown} van {n} auditgebeurtenissen die het spoor aan dit profiel toeschrijft: de rij noemt het als actor, of het item waarop het handelde is zijn eigen taak of klaargezette beslissing. Het hele spoor staat bij Activiteit.',
     'Chat with {name}': 'Chat met {name}',
-    'Marked high with no reason given, shown as normal.': 'Als hoog gemarkeerd zonder reden, getoond als normaal.'
+    'Marked high with no reason given, shown as normal.': 'Als hoog gemarkeerd zonder reden, getoond als normaal.',
+    'Use lowercase letters, digits, _ and -, starting with a letter or a digit (64 at most).': 'Gebruik kleine letters, cijfers, _ en -, beginnend met een letter of cijfer (maximaal 64).',
+    'The name {name} is reserved.': 'De naam {name} is gereserveerd.',
+    'There is already a profile called {name}.': 'Er is al een profiel met de naam {name}.',
+    'Inherit from clone / default': 'Overnemen van kloon / standaard',
+    'Edit a team mate\'s profile. Each change is saved on its own.': 'Bewerk het profiel van een teamgenoot. Elke wijziging wordt apart opgeslagen.',
+    'Your staff could not be read: {error}': 'Je team kon niet worden gelezen: {error}',
+    'Reading your staff': 'Je team wordt gelezen',
+    'Staff': 'Team',
+    'Command': 'Opdracht',
+    'Remove': 'Verwijderen',
+    'No MCP servers yet. They are added when you hire, not before.': 'Nog geen MCP-servers. Ze worden toegevoegd bij het aannemen, niet eerder.',
+    'Transport': 'Transport',
+    'Command (stdio)': 'Opdracht (stdio)',
+    'Name': 'Naam',
+    'URL': 'URL',
+    'Sign-in': 'Aanmelden',
+    'None': 'Geen',
+    'Bearer token': 'Bearer-token',
+    'OAuth': 'OAuth',
+    'Kept in the profile\'s own private settings; Mission Control never stores it.': 'Bewaard in de eigen privé-instellingen van het profiel; Mission Control slaat het nooit op.',
+    'Arguments': 'Argumenten',
+    'Separated by spaces or commas.': 'Gescheiden door spaties of komma’s.',
+    'Environment': 'Omgeving',
+    'One KEY=value a line.': 'Eén KEY=waarde per regel.',
+    'Add server': 'Server toevoegen',
+    'Profile name': 'Profielnaam',
+    'e.g. scout': 'bijv. scout',
+    'Lowercase letters, digits, _ and -.': 'Kleine letters, cijfers, _ en -.',
+    'Description (optional)': 'Beschrijving (optioneel)',
+    'What this team mate is for.': 'Waar deze teamgenoot voor is.',
+    'Tasks are routed to team mates by their role in it.': 'Taken worden naar teamgenoten gestuurd op basis van hun rol daarin.',
+    'Hiring': 'Bezig met aannemen',
+    'Hire': 'Aannemen',
+    'Clone setup from': 'Opzet klonen van',
+    'None (a blank profile)': 'Geen (een leeg profiel)',
+    'Model (optional)': 'Model (optioneel)',
+    'The model list could not be read: {why}': 'De lijst met modellen kon niet worden gelezen: {why}',
+    'Advanced': 'Geavanceerd',
+    'Clone everything (memories, sessions, skills, state)': 'Alles klonen (herinneringen, sessies, vaardigheden, status)',
+    'Don\'t seed the bundled skills': 'De meegeleverde vaardigheden niet toevoegen',
+    'Back': 'Terug',
+    'Find a model': 'Een model zoeken',
+    'Use the default (set later)': 'De standaard gebruiken (later instellen)',
+    'Start from the full bundled skill set': 'Beginnen met alle meegeleverde vaardigheden',
+    'The skills could not be read, so the full bundle will be kept: {error}': 'De vaardigheden konden niet worden gelezen, dus de hele set blijft behouden: {error}',
+    'Reading the bundled skills': 'De meegeleverde vaardigheden worden gelezen',
+    'The bundled skills. Any you untick, and any bundled skill not listed here, is turned off; untick all and none is seeded.': 'De meegeleverde vaardigheden. Wat je uitvinkt, en elke meegeleverde vaardigheid die hier niet staat, gaat uit; vink alles uit en er wordt er geen toegevoegd.',
+    'Install from the skills hub (optional)': 'Installeren vanuit de vaardighedenhub (optioneel)',
+    'Searching the hub': 'De hub wordt doorzocht',
+    'The hub has nothing for {query}.': 'De hub heeft niets voor {query}.',
+    'The default, set later': 'De standaard, later instellen',
+    'The full bundled set': 'De hele meegeleverde set',
+    '{n} kept on; every other skill off': '{n} blijven aan; elke andere vaardigheid uit',
+    'None: the bundle is not seeded': 'Geen: de set wordt niet toegevoegd',
+    'What will be made': 'Wat er wordt gemaakt',
+    'Nothing is made until you press Hire. Its gateway is not started yet; start it when it should take work.': 'Er wordt niets gemaakt tot je op Aannemen drukt. De gateway is nog niet gestart; start hem wanneer hij werk moet oppakken.',
+    'Steps': 'Stappen',
+    'Next': 'Volgende',
+    'Add the server, or clear its fields, first': 'Voeg eerst de server toe, of wis de velden',
+    '{name} is on the roster.': '{name} staat op de lijst.',
+    '{name} was made, but the roster does not show it yet.': '{name} is gemaakt, maar de lijst toont het nog niet.',
+    'Its model is set.': 'Het model is ingesteld.',
+    'Its model was not set: {error}': 'Het model is niet ingesteld: {error}',
+    '{n} MCP servers written.': '{n} MCP-server weggeschreven. || {n} MCP-servers weggeschreven.',
+    '{n} bundled skills turned off.': '{n} meegeleverde vaardigheid uitgezet. || {n} meegeleverde vaardigheden uitgezet.',
+    '{n} hub installs are still running.': '{n} hub-installatie loopt nog. || {n} hub-installaties lopen nog.',
+    '{n} hub installs could not be started.': '{n} hub-installatie kon niet worden gestart. || {n} hub-installaties konden niet worden gestart.',
+    'Its gateway is not started.': 'De gateway is niet gestart.',
+    'Hired': 'Aangenomen',
+    'Build a team mate': 'Een teamgenoot opbouwen',
+    'Create a team mate': 'Een teamgenoot maken',
+    'A new Mission Control profile: its own soul, model, skills and tools.': 'Een nieuw Mission Control-profiel: met een eigen soul, model, vaardigheden en tools.',
+    '{name} joined the squad': '{name} is bij het team gekomen',
+    'Open {name}': '{name} openen',
+    'Reading your staff and the models': 'Je team en de modellen worden gelezen',
+    'How to hire': 'Hoe aannemen',
+    'Build': 'Opbouwen',
+    'Step by step: name, model, skills, MCP servers, then review.': 'Stap voor stap: naam, model, vaardigheden, MCP-servers, dan nakijken.',
+    'Create': 'Maken',
+    'One form: name it, clone an existing agent\'s setup, pick a model.': 'Eén formulier: geef een naam, kloon de opzet van een bestaande agent, kies een model.',
+    'at an unrecorded time': 'op een niet vastgelegd tijdstip',
+    'from the file name': 'uit de bestandsnaam',
+    'from the file\'s modified time, because its name carries no timestamp': 'uit de wijzigingstijd van het bestand, omdat de naam geen tijdstip bevat',
+    'Scheduled job {name}': 'Geplande taak {name}',
+    'with no id': 'zonder id',
+    'Workspace {id}, run {run}': 'Werkruimte {id}, uitvoering {run}',
+    'unnamed': 'zonder naam',
+    'Workspace {id}': 'Werkruimte {id}',
+    'Producer unavailable': 'Maker niet beschikbaar',
+    'Report': 'Rapport',
+    'Research': 'Onderzoek',
+    'Run output': 'Uitvoer van een uitvoering',
+    'Document': 'Document',
+    'NEW': 'NIEUW',
+    'MODIFIED': 'GEWIJZIGD',
+    'Read': 'Gelezen',
+    'Read state unavailable': 'Leesstatus niet beschikbaar',
+    'Never opened here': 'Hier nooit geopend',
+    'The bytes of this document changed after you read it.': 'De bytes van dit document zijn veranderd nadat je het las.',
+    'Read, and unchanged since': 'Gelezen, en sindsdien ongewijzigd',
+    'What it was asked': 'Wat er gevraagd werd',
+    'What the script printed': 'Wat het script afdrukte',
+    'What it answered': 'Wat het antwoordde',
+    'The script printed nothing on this run.': 'Het script heeft bij deze uitvoering niets afgedrukt.',
+    'The agent wrote no answer on this run.': 'De agent heeft bij deze uitvoering geen antwoord geschreven.',
+    'About this run': 'Over deze uitvoering',
+    'A script, with no agent': 'Een script, zonder agent',
+    '← Back to Docs': '← Terug naar Documenten',
+    'This open was not recorded, so the badge has not moved: {why}': 'Dit openen is niet vastgelegd, dus de badge is niet verschoven: {why}',
+    'The shelf could not be read: {why}': 'Het schap kon niet worden gelezen: {why}',
+    'File': 'Bestand',
+    'This document could not be read.': 'Dit document kon niet worden gelezen.',
+    'This document was truncated.': 'Dit document is afgekapt.',
+    'Cron reported: {status}': 'Cron meldde: {status}',
+    'Unpin from the top of the shelf': 'Losmaken van de bovenkant van het schap',
+    'Pin to the top of the shelf': 'Vastpinnen bovenaan het schap',
+    'Unpin {title}': '{title} losmaken',
+    'Pin {title}': '{title} vastpinnen',
+    'Open {title}': '{title} openen',
+    'edited {when}': 'bewerkt {when}',
+    '{n} words': '{n} woord || {n} woorden',
+    'words not counted': 'woorden niet geteld',
+    '{n} silent runs': '{n} stille uitvoering || {n} stille uitvoeringen',
+    'Job {id}': 'Taak {id}',
+    '{n} files in those trees are not documents and were left out. ': '{n} bestand in die mappen is geen document en is weggelaten.  || {n} bestanden in die mappen zijn geen documenten en zijn weggelaten. ',
+    'Docs': 'Documenten',
+    'Living documents your squad writes and keeps up to date.': 'Levende documenten die je team schrijft en bijhoudt.',
+    'Read state is unavailable.': 'De leesstatus is niet beschikbaar.',
+    'new · never opened': 'nieuw · nooit geopend',
+    'updated since you read it': 'bijgewerkt sinds je het las',
+    'Search docs': 'Documenten doorzoeken',
+    'Source tree': 'Bronmap',
+    'All docs': 'Alle documenten',
+    'Kind': 'Soort',
+    'All types': 'Alle soorten',
+    '{n} documents': '{n} document || {n} documenten',
+    '{n} silent runs folded': '{n} stille uitvoering ingeklapt || {n} stille uitvoeringen ingeklapt',
+    'Some source trees could not be read: {list}': 'Sommige bronmappen konden niet worden gelezen: {list}',
+    'Filter · {n}': 'Filter · {n}',
+    'Filter': 'Filter',
+    'Agent': 'Agent',
+    'All agents': 'Alle agenten',
+    'Written by': 'Geschreven door',
+    'Everyone': 'Iedereen',
+    'Show': 'Tonen',
+    'Any state': 'Elke status',
+    'Sort': 'Sorteren',
+    'Recently edited': 'Recent bewerkt',
+    'Name (A–Z)': 'Naam (A–Z)',
+    'Longest': 'Langste',
+    'The pin was not kept: {why}': 'De pin is niet bewaard: {why}',
+    'Pins are unavailable.': 'Pins zijn niet beschikbaar.',
+    'Pinned documents': 'Vastgepinde documenten',
+    'Pinned · {n}': 'Vastgepind · {n}',
+    'Documents': 'Documenten',
+    'All docs · {n}': 'Alle documenten · {n}',
+    'Reading the document trees': 'De documentmappen worden gelezen',
+    'No document matches this filter.': 'Geen document komt overeen met dit filter.',
+    'Show more ({n} more documents)': 'Meer tonen ({n} document meer) || Meer tonen ({n} documenten meer)',
+    'Silent runs · {n}': 'Stille uitvoeringen · {n}',
+    'About this shelf': 'Over dit schap',
+    'Identity': 'Identiteit',
+    'Job': 'Taak',
+    'Ran': 'Uitgevoerd',
+    'Schedule': 'Schema',
+    'Status': 'Status'
   },
   fr: {
+    'This table is cut: at most {rows} rows and {cols} columns are shown.': 'Ce tableau est tronqué : au plus {rows} lignes et {cols} colonnes sont affichées.',
+    'No documents yet.': 'Aucun document pour le moment.',
+    'Clear filters': 'Effacer les filtres',
+    'Only the first {n} lines are shown here.': 'Seules les {n} premières lignes sont affichées ici.',
+    'Hiring {name}. This can take several minutes. You can leave this page; the result is shown here.': 'Recrutement de {name}. Cela peut prendre plusieurs minutes. Vous pouvez quitter cette page ; le résultat s’affichera ici.',
+    '{why}. {name} may still be being made. Check the squad before trying again.': '{why}. {name} est peut-être encore en cours de création. Vérifiez l’équipe avant de réessayer.',
+    'Waiting for: {what}. The buttons here work again when it is done.': 'En cours : {what}. Les boutons refonctionnent quand c’est terminé.',
+    'hiring {name}': 'le recrutement de {name}',
+    'writing a description': 'la rédaction d’une description',
+    'saving a change': 'l’enregistrement d’une modification',
+    'Leave': 'Quitter',
+    'You have changes that are not saved. Leave them behind?': 'Des modifications ne sont pas enregistrées. Les abandonner ?',
     'Cancel': 'Annuler',
     'Turn off': 'Désactiver',
     'Turn on': 'Activer',
@@ -2164,7 +2356,173 @@ const X = {
     'About this activity': 'À propos de cette activité',
     'The newest {shown} of {n} audit events the trail attributes to this profile: the row names it as the actor, or the item it acted on is its own task or staged decision. The whole trail is on Activity.': 'Le plus récent {shown} sur {n} événement d’audit que la piste attribue à ce profil : la ligne le nomme comme acteur, ou l’élément concerné est sa propre tâche ou sa propre décision préparée. Toute la piste se trouve dans Activité. || Les {shown} plus récents sur {n} événements d’audit que la piste attribue à ce profil : la ligne le nomme comme acteur, ou l’élément concerné est sa propre tâche ou sa propre décision préparée. Toute la piste se trouve dans Activité.',
     'Chat with {name}': 'Discuter avec {name}',
-    'Marked high with no reason given, shown as normal.': 'Marquée haute sans raison indiquée, affichée comme normale.'
+    'Marked high with no reason given, shown as normal.': 'Marquée haute sans raison indiquée, affichée comme normale.',
+    'Use lowercase letters, digits, _ and -, starting with a letter or a digit (64 at most).': 'Utilisez des minuscules, des chiffres, _ et -, en commençant par une lettre ou un chiffre (64 au plus).',
+    'The name {name} is reserved.': 'Le nom {name} est réservé.',
+    'There is already a profile called {name}.': 'Il existe déjà un profil nommé {name}.',
+    'Inherit from clone / default': 'Hériter du clone / par défaut',
+    'Edit a team mate\'s profile. Each change is saved on its own.': 'Modifiez le profil d’un coéquipier. Chaque changement est enregistré séparément.',
+    'Your staff could not be read: {error}': 'Votre équipe n’a pas pu être lue : {error}',
+    'Reading your staff': 'Lecture de votre équipe',
+    'Staff': 'Équipe',
+    'Command': 'Commande',
+    'Remove': 'Supprimer',
+    'No MCP servers yet. They are added when you hire, not before.': 'Aucun serveur MCP pour l’instant. Ils sont ajoutés au recrutement, pas avant.',
+    'Transport': 'Transport',
+    'Command (stdio)': 'Commande (stdio)',
+    'Name': 'Nom',
+    'URL': 'URL',
+    'Sign-in': 'Connexion',
+    'None': 'Aucun',
+    'Bearer token': 'Jeton Bearer',
+    'OAuth': 'OAuth',
+    'Kept in the profile\'s own private settings; Mission Control never stores it.': 'Conservé dans les réglages privés du profil ; Mission Control ne le stocke jamais.',
+    'Arguments': 'Arguments',
+    'Separated by spaces or commas.': 'Séparés par des espaces ou des virgules.',
+    'Environment': 'Environnement',
+    'One KEY=value a line.': 'Un KEY=valeur par ligne.',
+    'Add server': 'Ajouter le serveur',
+    'Profile name': 'Nom du profil',
+    'e.g. scout': 'p. ex. scout',
+    'Lowercase letters, digits, _ and -.': 'Minuscules, chiffres, _ et -.',
+    'Description (optional)': 'Description (facultative)',
+    'What this team mate is for.': 'À quoi sert ce coéquipier.',
+    'Tasks are routed to team mates by their role in it.': 'Les tâches sont orientées vers les coéquipiers selon leur rôle décrit ici.',
+    'Hiring': 'Recrutement en cours',
+    'Hire': 'Recruter',
+    'Clone setup from': 'Cloner la configuration de',
+    'None (a blank profile)': 'Aucun (un profil vierge)',
+    'Model (optional)': 'Modèle (facultatif)',
+    'The model list could not be read: {why}': 'La liste des modèles n’a pas pu être lue : {why}',
+    'Advanced': 'Avancé',
+    'Clone everything (memories, sessions, skills, state)': 'Tout cloner (souvenirs, sessions, compétences, état)',
+    'Don\'t seed the bundled skills': 'Ne pas installer les compétences fournies',
+    'Back': 'Retour',
+    'Find a model': 'Trouver un modèle',
+    'Use the default (set later)': 'Utiliser le défaut (à régler plus tard)',
+    'Start from the full bundled skill set': 'Partir de l’ensemble complet des compétences fournies',
+    'The skills could not be read, so the full bundle will be kept: {error}': 'Les compétences n’ont pas pu être lues, l’ensemble complet sera donc conservé : {error}',
+    'Reading the bundled skills': 'Lecture des compétences fournies',
+    'The bundled skills. Any you untick, and any bundled skill not listed here, is turned off; untick all and none is seeded.': 'Les compétences fournies. Celles que vous décochez, et toute compétence fournie non listée ici, sont désactivées ; décochez tout et aucune n’est installée.',
+    'Install from the skills hub (optional)': 'Installer depuis le hub de compétences (facultatif)',
+    'Searching the hub': 'Recherche dans le hub',
+    'The hub has nothing for {query}.': 'Le hub n’a rien pour {query}.',
+    'The default, set later': 'Le défaut, à régler plus tard',
+    'The full bundled set': 'L’ensemble complet fourni',
+    '{n} kept on; every other skill off': '{n} conservées activées ; toutes les autres compétences désactivées',
+    'None: the bundle is not seeded': 'Aucune : l’ensemble n’est pas installé',
+    'What will be made': 'Ce qui sera créé',
+    'Nothing is made until you press Hire. Its gateway is not started yet; start it when it should take work.': 'Rien n’est créé avant que vous appuyiez sur Recruter. Sa passerelle n’est pas encore démarrée ; démarrez-la quand il doit prendre du travail.',
+    'Steps': 'Étapes',
+    'Next': 'Suivant',
+    'Add the server, or clear its fields, first': 'Ajoutez d’abord le serveur, ou videz ses champs',
+    '{name} is on the roster.': '{name} figure dans la liste.',
+    '{name} was made, but the roster does not show it yet.': '{name} a été créé, mais la liste ne l’affiche pas encore.',
+    'Its model is set.': 'Son modèle est défini.',
+    'Its model was not set: {error}': 'Son modèle n’a pas été défini : {error}',
+    '{n} MCP servers written.': '{n} serveur MCP écrit. || {n} serveurs MCP écrits.',
+    '{n} bundled skills turned off.': '{n} compétence fournie désactivée. || {n} compétences fournies désactivées.',
+    '{n} hub installs are still running.': '{n} installation depuis le hub est toujours en cours. || {n} installations depuis le hub sont toujours en cours.',
+    '{n} hub installs could not be started.': '{n} installation depuis le hub n’a pas pu démarrer. || {n} installations depuis le hub n’ont pas pu démarrer.',
+    'Its gateway is not started.': 'Sa passerelle n’est pas démarrée.',
+    'Hired': 'Recruté',
+    'Build a team mate': 'Construire un coéquipier',
+    'Create a team mate': 'Créer un coéquipier',
+    'A new Mission Control profile: its own soul, model, skills and tools.': 'Un nouveau profil Mission Control : sa propre soul, son modèle, ses compétences et ses outils.',
+    '{name} joined the squad': '{name} a rejoint l’équipe',
+    'Open {name}': 'Ouvrir {name}',
+    'Reading your staff and the models': 'Lecture de votre équipe et des modèles',
+    'How to hire': 'Comment recruter',
+    'Build': 'Construire',
+    'Step by step: name, model, skills, MCP servers, then review.': 'Pas à pas : nom, modèle, compétences, serveurs MCP, puis revue.',
+    'Create': 'Créer',
+    'One form: name it, clone an existing agent\'s setup, pick a model.': 'Un seul formulaire : nommez-le, clonez la configuration d’un agent existant, choisissez un modèle.',
+    'at an unrecorded time': 'à un moment non enregistré',
+    'from the file name': 'd’après le nom du fichier',
+    'from the file\'s modified time, because its name carries no timestamp': 'd’après l’heure de modification du fichier, car son nom ne porte pas d’horodatage',
+    'Scheduled job {name}': 'Tâche planifiée {name}',
+    'with no id': 'sans identifiant',
+    'Workspace {id}, run {run}': 'Espace de travail {id}, exécution {run}',
+    'unnamed': 'sans nom',
+    'Workspace {id}': 'Espace de travail {id}',
+    'Producer unavailable': 'Producteur indisponible',
+    'Report': 'Rapport',
+    'Research': 'Recherche',
+    'Run output': 'Sortie d’exécution',
+    'Document': 'Document',
+    'NEW': 'NOUVEAU',
+    'MODIFIED': 'MODIFIÉ',
+    'Read': 'Lu',
+    'Read state unavailable': 'État de lecture indisponible',
+    'Never opened here': 'Jamais ouvert ici',
+    'The bytes of this document changed after you read it.': 'Les octets de ce document ont changé après votre lecture.',
+    'Read, and unchanged since': 'Lu, et inchangé depuis',
+    'What it was asked': 'Ce qui a été demandé',
+    'What the script printed': 'Ce qu’a affiché le script',
+    'What it answered': 'Ce qu’il a répondu',
+    'The script printed nothing on this run.': 'Le script n’a rien affiché lors de cette exécution.',
+    'The agent wrote no answer on this run.': 'L’agent n’a rédigé aucune réponse lors de cette exécution.',
+    'About this run': 'À propos de cette exécution',
+    'A script, with no agent': 'Un script, sans agent',
+    '← Back to Docs': '← Retour aux Documents',
+    'This open was not recorded, so the badge has not moved: {why}': 'Cette ouverture n’a pas été enregistrée, le badge n’a donc pas bougé : {why}',
+    'The shelf could not be read: {why}': 'Le rayon n’a pas pu être lu : {why}',
+    'File': 'Fichier',
+    'This document could not be read.': 'Ce document n’a pas pu être lu.',
+    'This document was truncated.': 'Ce document a été tronqué.',
+    'Cron reported: {status}': 'Cron a signalé : {status}',
+    'Unpin from the top of the shelf': 'Détacher du haut du rayon',
+    'Pin to the top of the shelf': 'Épingler en haut du rayon',
+    'Unpin {title}': 'Désépingler {title}',
+    'Pin {title}': 'Épingler {title}',
+    'Open {title}': 'Ouvrir {title}',
+    'edited {when}': 'modifié {when}',
+    '{n} words': '{n} mot || {n} mots',
+    'words not counted': 'mots non comptés',
+    '{n} silent runs': '{n} exécution silencieuse || {n} exécutions silencieuses',
+    'Job {id}': 'Tâche {id}',
+    '{n} files in those trees are not documents and were left out. ': '{n} fichier de ces arborescences n’est pas un document et a été laissé de côté.  || {n} fichiers de ces arborescences ne sont pas des documents et ont été laissés de côté. ',
+    'Docs': 'Documents',
+    'Living documents your squad writes and keeps up to date.': 'Des documents vivants que votre équipe rédige et tient à jour.',
+    'Read state is unavailable.': 'L’état de lecture est indisponible.',
+    'new · never opened': 'nouveau · jamais ouvert',
+    'updated since you read it': 'mis à jour depuis votre lecture',
+    'Search docs': 'Rechercher dans les documents',
+    'Source tree': 'Arborescence source',
+    'All docs': 'Tous les documents',
+    'Kind': 'Type',
+    'All types': 'Tous les types',
+    '{n} documents': '{n} document || {n} documents',
+    '{n} silent runs folded': '{n} exécution silencieuse repliée || {n} exécutions silencieuses repliées',
+    'Some source trees could not be read: {list}': 'Certaines arborescences sources n’ont pas pu être lues : {list}',
+    'Filter · {n}': 'Filtre · {n}',
+    'Filter': 'Filtre',
+    'Agent': 'Agent',
+    'All agents': 'Tous les agents',
+    'Written by': 'Rédigé par',
+    'Everyone': 'Tout le monde',
+    'Show': 'Afficher',
+    'Any state': 'Tout état',
+    'Sort': 'Trier',
+    'Recently edited': 'Modifiés récemment',
+    'Name (A–Z)': 'Nom (A–Z)',
+    'Longest': 'Plus longs',
+    'The pin was not kept: {why}': 'L’épingle n’a pas été conservée : {why}',
+    'Pins are unavailable.': 'Les épingles sont indisponibles.',
+    'Pinned documents': 'Documents épinglés',
+    'Pinned · {n}': 'Épinglés · {n}',
+    'Documents': 'Documents',
+    'All docs · {n}': 'Tous les documents · {n}',
+    'Reading the document trees': 'Lecture des arborescences de documents',
+    'No document matches this filter.': 'Aucun document ne correspond à ce filtre.',
+    'Show more ({n} more documents)': 'Voir plus ({n} document de plus) || Voir plus ({n} documents de plus)',
+    'Silent runs · {n}': 'Exécutions silencieuses · {n}',
+    'About this shelf': 'À propos de ce rayon',
+    'Identity': 'Identité',
+    'Job': 'Tâche',
+    'Ran': 'Exécutée',
+    'Schedule': 'Planification',
+    'Status': 'État'
   }
 }
 // w('English', {slot: value}, 'singular English for a count of one'): the console's text in this page's language, English being the key.
@@ -3385,7 +3743,24 @@ const inline = (line, k) => {
 
   return out
 }
-const md = src => {
+// M620: a table is a header line, a rule and its rows; every cell is read as text with the same few marks as a line.
+const tableCells = l => l.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').trim())
+// The rule under a header, told cell by cell: one pattern over the whole line backtracks for seconds on a long hostile one.
+const isTableRule = l => l.includes('|') && tableCells(l).every(c => /^:?-+:?$/.test(c))
+const TABLE_ROWS = 200
+const TABLE_COLS = 20
+function TableCut() {
+  const w = useLang().w
+
+  return h('p', { role: 'status', style: { ...BLOCK, color: T2, fontSize: '0.8rem' } }, w('This table is cut: at most {rows} rows and {cols} columns are shown.', { rows: TABLE_ROWS, cols: TABLE_COLS }))
+}
+const mdTable = (rows, k) => {
+  const row = (cells, tag, i) => h('tr', { key: i }, cells.slice(0, TABLE_COLS).map((c, j) => h(tag, { key: j, dir: 'auto', style: { border: STROKE, padding: '0.25rem 0.5rem', textAlign: 'start', verticalAlign: 'top', fontWeight: tag === 'th' ? 700 : 400 } }, ...inline(c, `${k}.${i}.${j}`))))
+
+  return h('div', { key: k, tabIndex: 0, style: { overflowX: 'auto', maxWidth: '100%' } }, h('table', { style: { borderCollapse: 'collapse', fontSize: '0.85em' } },
+    h('thead', null, row(rows[0], 'th', 0)), h('tbody', null, rows.slice(1).map((r, i) => row(r, 'td', i + 1)))))
+}
+const md = (src, most = 400, wide = 2000) => {
   const out = []
   let para = []
   let list = null
@@ -3400,8 +3775,11 @@ const md = src => {
   }
   const pre = c => h('pre', { key: out.length, dir: 'auto', style: { margin: 0, padding: '0.5rem 0.75rem', borderRadius: '0.5rem', background: DEEP, fontFamily: MONO, fontSize: '0.75rem', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, c.join('\n'))
 
-  for (const raw of src.split('\n').slice(0, 400)) {
-    const l = raw.length > 2000 ? cut(raw, 2000) : raw
+  const lines = src.split('\n').slice(0, most)
+  const clip = raw => (raw.length > wide ? cut(raw, wide) : raw)
+
+  for (let at = 0; at < lines.length; at += 1) {
+    const l = clip(lines[at])
     const item = /^\s{0,6}(?:([-*+])|(\d{1,3})[.)])\s+(\S.*)$/.exec(l)
 
     if (code) {
@@ -3429,7 +3807,21 @@ const md = src => {
       out.push(h('hr', { key: out.length, style: { border: 0, borderTop: STROKE, width: '100%', margin: 0 } }))
     } else if (/^\s*\|/.test(l)) {
       flush()
-      out.push(pre([l]))
+
+      if (isTableRule(clip(lines[at + 1] || ''))) {
+        const rows = [tableCells(l)]
+        let over = rows[0].length > TABLE_COLS
+
+        for (at += 1; /^\s*\|/.test(lines[at + 1] || ''); at += 1) {
+          if (rows.length === TABLE_ROWS) over = true
+          else rows.push(tableCells(clip(lines[at + 1])))
+        }
+
+        over = over || rows.some(r => r.length > TABLE_COLS)
+        out.push(mdTable(rows, out.length))
+
+        if (over) out.push(h(TableCut, { key: out.length }))
+      } else out.push(pre([l]))
     } else {
       list && flush()
       para.push(l)
@@ -4398,7 +4790,29 @@ function flowPairs(links, agents) {
 }
 // An arc from one box to another. In one row: over the two, kept low so it stays in the gap under the team's label. Lead and team: bottom edge to top
 // edge, leaving the upper box beside that label. Only the owner's own lines go round a side, past the lead's box.
-function flowPath(a, b, you) {
+// M622: a large team wraps into rows. A line that would pass a card on its way (`cards`: the other boxes) runs in the gaps instead: along the one
+// above the first card in the way, down the gutter beside the box it goes to, and along the gap above that box.
+function flowGutters(a, b, you, cards) {
+  const [top, low] = a.y < b.y ? [a, b] : [b, a]
+  const way = cards.filter(c => c.y >= top.y + top.h - 1 && c.y + c.h <= low.y + 1)
+
+  if (!way.length) return ''
+
+  const tx = top.x + top.w / 2
+  const lx = low.x + low.w / 2
+  const side = lx < tx ? 1 : -1 // the gutter on the side the line comes from
+  const gutter = side > 0 ? low.x + low.w + 3 : low.x - 3
+  const lean = (a.y < b.y ? 1.5 : -1.5) // the answer to an ask runs beside it, not on it
+  const first = Math.min(...way.map(c => c.y)) - 9 + lean * 2
+  const last = low.y - 9 + lean * 2
+  const dir = gutter < tx ? -1 : 1 // out on the gutter's side, so no line runs back across your own box
+  const out = tx + dir * (you ? 230 : Math.min(top.w * 0.42, 100))
+  const from = you ? [[tx + dir * Math.min(top.w / 2, 70), top.y + top.h / 2], [out, top.y + top.h / 2]] : [[out, top.y + top.h]]
+  const run = [...from, [out, first], [gutter + lean, first], [gutter + lean, last], [lx + lean * 4, last], [lx + lean * 4, low.y]]
+
+  return `M ${(a.y < b.y ? run : run.reverse()).map(p => p.join(' ')).join(' L ')}`
+}
+function flowPath(a, b, you, cards) {
   const ax = a.x + a.w / 2
   const bx = b.x + b.w / 2
   const lean = ax < bx ? 9 : -9 // the answer to an ask runs beside it, not on it
@@ -4410,6 +4824,9 @@ function flowPath(a, b, you) {
   }
 
   const down = a.y < b.y
+  const round = cards && cards.length ? flowGutters(a, b, you, cards) : ''
+
+  if (round) return round
 
   if (you) {
     const out = lean > 0 ? 1 : -1
@@ -4420,12 +4837,18 @@ function flowPath(a, b, you) {
     // two tiers apart (you and the team): out of the side and then down
     if (Math.abs(a.y - b.y) > 200) {
       const far = ax + out * 230 // past the lead's box (15rem, in the middle)
+      const near = down ? end - 60 : end + 60 // arrive from outside the box it points at, never through it
 
-      return Math.abs(bx - ax) < 170 ? `M ${side} ${y} C ${far} ${y} ${far} ${end - 60} ${bx} ${end}` : `M ${side} ${y} Q ${bx} ${y} ${bx} ${end}`
+      return Math.abs(bx - ax) < 170 ? `M ${side} ${y} C ${far} ${y} ${far} ${near} ${bx} ${end}` : `M ${side} ${y} Q ${bx} ${y} ${bx} ${end}`
     }
 
-    // you and the lead stand close: a loop out to the side, so it shows
-    return down ? `M ${side} ${y} C ${ax + 150} ${y} ${bx + 80} ${end - 50} ${bx + 80} ${end}`
+    // you and the lead stand close: a loop out to the side, so it shows. It leaves on the side it bends to.
+    const o = bx < ax - a.w / 2 ? -1 : 1
+
+    // bending left, the loop back takes the same way: this one runs just inside it, so they stay two lines
+    const [in_, low_] = o < 0 ? [32, 16] : [0, 0]
+
+    return down ? `M ${ax + o * Math.min(a.w / 2, 70)} ${y + low_} C ${ax + o * 150 + in_} ${y + low_} ${bx + o * 80 + in_} ${end - 50 + low_} ${bx + o * 80 + in_} ${end}`
       : `M ${ax - 80} ${a.y} C ${ax - 80} ${a.y - 50} ${bx - 150} ${b.y + b.h / 2} ${bx - Math.min(b.w / 2, 70)} ${b.y + b.h / 2}`
   }
 
@@ -4469,7 +4892,10 @@ function FlowLines({ box, pairs }) {
         return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }
       }
 
-      setDrawn(o.width < 600 ? [] : pairs.flatMap(p => (at(p.from) && at(p.to) ? [{ ...p, d: flowPath(at(p.from), at(p.to), p.from === YOU || p.to === YOU) }] : [])))
+      // The team's other cards: the lead's box is what your lines go round already, never a row to thread between.
+      const others = p => [...box.els.keys()].filter(k => k !== p.from && k !== p.to && k !== YOU && k !== box.lead).map(at).filter(Boolean)
+
+      setDrawn(o.width < 600 ? [] : pairs.flatMap(p => (at(p.from) && at(p.to) ? [{ ...p, d: flowPath(at(p.from), at(p.to), p.from === YOU || p.to === YOU, others(p)) }] : [])))
     }
 
     measure()
@@ -4562,6 +4988,7 @@ function SquadChart({ d, t, me, say, open }) {
   const q = useQuery({ queryKey: [ID, 'flow', scope], queryFn: flowRead, enabled: FLOW.on, staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
   const lead = d.lead && d.people.find(p => p.key === d.lead.key)
   const team = d.people.filter(p => p !== lead)
+  box.lead = lead ? lead.key : ''
   const names = new Map([[YOU, me || t.w('You')], ...d.people.map(p => [p.key, p.who])])
   const got = FLOW.on && q.data ? q.data : null
   const pairs = got ? flowPairs(got.links, new Set(d.people.map(p => p.key))) : []
@@ -4570,15 +4997,14 @@ function SquadChart({ d, t, me, say, open }) {
   const note = (words, style) => h('p', { key: 'fn', role: 'status', style: { ...(style || muted), margin: 0, fontSize: '0.82rem' } }, words)
   // room above each row of the team for the arcs between its members
   const gap = FLOW.on && !(typeof window === 'object' && window && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 640px)').matches) ? '2.5rem' : 0
-  // hiring and managing staff are the console's: two hand-offs, as on its own page
-  const staff = screenLink(d.url, '#/agents')
-  const hand = (words, mark) => asLink(`${mark}${words}`, staff, words, { ...button, fontSize: '0.8rem' })
+  // hiring and managing staff are screens of this app; the button that opened one has the focus again on the way back
+  const hand = (words, mark, path, key) => (typeof host.navigate === 'function' ? h('button', { key, type: 'button', ref: backRef(key), style: { ...button, fontSize: '0.8rem' }, ...ring, onClick: stOpen(path, key) }, `${mark}${words}`) : null)
 
   return h('section', { 'aria-label': t.chartTitle, style: flex('0.6rem') },
     h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' } },
       h('h2', { style: { fontSize: '1.15rem', fontWeight: 600, margin: 0, marginInlineEnd: 'auto' } }, t.chartTitle),
-      staff ? hand(t.w('Hire a team mate'), '+ ') : null,
-      staff ? hand(t.w('Manage your staff'), '') : null),
+      hand(t.w('Hire a team mate'), '+ ', HIRE_PATH, 'hire'),
+      hand(t.w('Manage your staff'), '', STAFF_PATH, 'manage')),
     h('p', { style: { ...muted, margin: 0, fontSize: '0.875rem' } }, t.chartIntro),
     h('div', { ref: el => { box.root = el }, style: { position: 'relative', ...flex('0') } },
       h('div', { ...flowNode(box, YOU, redraw), style: flex('0.15rem', { alignItems: 'center', alignSelf: 'center', textAlign: 'center' }) },
@@ -7586,6 +8012,7 @@ const GLYPHS = {
   waiting: 'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 19.5a2 2 0 0 0 4 0',
   squad: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M3 19c0-3 2.7-5 6-5s6 2 6 5M16 11a2.5 2.5 0 1 0 0-5M17 14c2.5.3 4 2 4 5',
   projects: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  docs: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
   fold: 'M4 5h16v14H4zM9 5v14'
 }
 const glyph = d =>
@@ -7628,6 +8055,7 @@ const ST_WRITES = new Set([
   'POST /staff/{name}/describe',
   'PUT /staff/{name}/model',
   'PUT /staff/{name}/mcp/{server}',
+  'POST /staff',
   'POST /memory/edit/preview',
   'POST /memory/edit/propose'
 ])
@@ -7654,15 +8082,67 @@ const stRow = (...kids) => h('div', { style: { display: 'flex', flexWrap: 'wrap'
 const stBtn = (label, onClick, k, off, extra) => h('button', { key: k, type: 'button', disabled: off, style: { ...button, flex: 'none', whiteSpace: 'nowrap', opacity: off ? 0.5 : 1, cursor: off ? 'default' : 'pointer' }, ...ring, ...extra, onClick: off ? undefined : onClick }, label)
 const stField = (extra) => ({ ...line, background: 'var(--ui-bg-editor, #fff)', color: PRIMARY, font: 'inherit', fontSize: '0.85rem', padding: '0.5rem', width: '100%', boxSizing: 'border-box', ...extra })
 
+// How many writes are out, and what each is: the staff screen keeps its chosen team mate while one is, and says which.
+const ST_BUSY = { n: 0, what: [], told: new Set() }
+const stBusy = (d, what) => {
+  ST_BUSY.n += d
+
+  if (d > 0) ST_BUSY.what.push(what)
+  else ST_BUSY.what.splice(ST_BUSY.what.indexOf(what), 1)
+
+  ST_BUSY.told.forEach(tell => tell())
+}
+// Draws again when a write starts or ends.
+function useStBusy() {
+  const [, setTick] = useState(0)
+
+  useEffect(() => {
+    const tell = () => setTick(n => n + 1)
+    ST_BUSY.told.add(tell)
+
+    return () => { ST_BUSY.told.delete(tell) }
+  }, [])
+}
+
+// M620: editors and the hire form with typing that is not saved. Leaving them asks first.
+const DIRTY = new Set()
+function useDirty(dirty) {
+  const [me] = useState({})
+
+  if (dirty) DIRTY.add(me)
+  else DIRTY.delete(me)
+
+  useEffect(() => () => { DIRTY.delete(me) }, [])
+}
+// `leave(go)` is the press that would drop them; `asking` is the question, drawn where the page wants it.
+// `locked` holds "Leave" while leaving would lose the answer of a write that is out.
+function useLeave(w, locked) {
+  useStBusy()
+  const [pending, setPending] = useState(null)
+  const leave = go => () => (DIRTY.size ? setPending(() => go) : go())
+  const go = () => {
+    if (locked && locked()) return
+
+    setPending(null)
+    DIRTY.clear()
+    pending()
+  }
+  const asking = pending ? stAsk(w, w('You have changes that are not saved. Leave them behind?'), go, w('Leave'), false, () => setPending(null), Boolean(locked && locked())) : null
+
+  return [leave, asking]
+}
+
 // One write at a time for a part of the page: run(send) keeps it busy until the answer, and says what `send` returns, or the console's reason.
 function useWrite(t) {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState(null)
   const [live] = useState({ on: false })
-  const run = send => {
+  const run = (send, what) => {
     if (live.on) return undefined
 
     live.on = true
+    const named = what || t.w('saving a change')
+    stBusy(1, named)
     setBusy(true)
     setSaid(null)
 
@@ -7671,6 +8151,7 @@ function useWrite(t) {
       .then(m => setSaid(m || null), err => setSaid({ bad: true, text: causeOf(t, err) }))
       .then(() => {
         live.on = false
+        stBusy(-1, named)
         setBusy(false)
       })
   }
@@ -7679,9 +8160,9 @@ function useWrite(t) {
 }
 
 // The question before a write, with the write's own word on its button.
-const stAsk = (w, question, go, label, busy, cancel) => h('div', { role: 'group', 'aria-label': question, style: { ...line, padding: '0.6rem', ...flex('0.4rem') } },
+const stAsk = (w, question, go, label, busy, cancel, held) => h('div', { role: 'group', 'aria-label': question, style: { ...line, padding: '0.6rem', ...flex('0.4rem') } },
   h('p', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.85rem' } }, question),
-  stRow(stBtn(label, go, 'go', busy, { 'data-go': '1' }), stBtn(w('Cancel'), cancel, 'no', busy, { autoFocus: true })))
+  stRow(stBtn(label, go, 'go', busy || held, { 'data-go': '1' }), stBtn(w('Cancel'), cancel, 'no', busy, { autoFocus: true })))
 
 // A name with its On or Off and the one button that turns it: a skill, or an MCP server.
 function StSwitch({ t, w, k, label, on, note, aria, ask, send, dim }) {
@@ -7728,15 +8209,27 @@ function StDescription({ t, w, profile, who, value }) {
   const [v, setV] = useState(value)
   const [sure, setSure] = useState(false)
   const x = useWrite(t)
+  const [seen, setSeen] = useState(value)
   const changed = v !== held
   const hold = s => {
     setHeld(s)
     setV(s)
   }
+
+  // A later read of the profile: it is what is stored now. An editor nobody typed in shows it; typing is kept.
+  if (value !== seen) {
+    setSeen(value)
+    setHeld(value)
+
+    if (!changed) setV(value)
+  }
+
+  useDirty(changed)
   const save = () => x.run(async () => {
     const a = await stDoor('PUT', stPath(profile, '/description'), { description: v })
 
     hold(text(a && a.description))
+    stAgain('staff')
 
     return { text: a && a.applied ? w('Saved.') : w('A different text was stored than was sent; this is what is stored now.') }
   }).then(() => setSure(false))
@@ -7745,8 +8238,10 @@ function StDescription({ t, w, profile, who, value }) {
 
     if (a && typeof a.description === 'string') hold(text(a.description))
 
+    stAgain('staff')
+
     return { text: a && a.applied ? w('A description was written and saved.') : w('No description was written: {why}. The description is as it was.', { why: text(a && a.reason) || w('no reason given') }) }
-  })
+  }, w('writing a description'))
   const what = w('Description').toLowerCase()
 
   return agBox('st-d', w('Description'), [
@@ -7766,6 +8261,17 @@ function StModel({ t, w, profile, who, held: first, options }) {
   const x = useWrite(t)
   const [provider, model] = v.split('\u0000')
   const changed = Boolean(model) && (!held || held.model !== model || held.provider !== provider)
+  const stored = first ? `${first.provider}\u0000${first.model}` : ''
+  const [seen, setSeen] = useState(stored)
+
+  if (stored !== seen) {
+    setSeen(stored)
+    setHeld(first)
+
+    if (!changed) setV(stored)
+  }
+
+  useDirty(changed)
   const models = options && Array.isArray(options.models) ? options.models.filter(isObj) : null
   const save = () => x.run(async () => {
     const a = await stDoor('PUT', stPath(profile, '/model'), { provider, model })
@@ -7773,6 +8279,7 @@ function StModel({ t, w, profile, who, held: first, options }) {
 
     setHeld(now)
     setV(now ? `${now.provider}\u0000${now.model}` : '')
+    stAgain('staff')
 
     return a && a.applied ? { text: w('Saved.') } : { bad: true, text: w('{who}\'s stored model is {model}.', { who, model: now ? now.model : w('none') }) }
   }).then(() => setSure(false))
@@ -7798,15 +8305,25 @@ function StModel({ t, w, profile, who, held: first, options }) {
 // The soul as the file holds it. An edit is previewed and then staged as an approval; nothing here writes the file.
 function StSoul({ t, w, profile, who, q }) {
   const [v, setV] = useState(null)
+  // The file as it was when editing started: its text and its hash go together, so a later read can never pair old text with a new hash.
+  const [base, setBase] = useState(null)
   const [seen, setSeen] = useState(null)
   const [staged, setStaged] = useState('')
   const [key] = useState({ v: '' })
   const x = useWrite(t)
   const a = isObj(q.data) ? q.data : null
   const now = a && typeof a.text === 'string' ? a.text.replace(/\r\n/g, '\n') : ''
-  const body = () => ({ profile, file_name: 'SOUL.md', text: v, base_sha256: a.file_sha256 })
+  const body = () => ({ profile, file_name: 'SOUL.md', text: v, base_sha256: base.sha })
   const current = seen && seen.text === v ? seen.a : null
   const refusal = current && current.refusal ? text(current.refusal) : ''
+
+  // nothing typed yet: a newer file replaces both
+  if (v !== null && base && v === base.text && a && a.state === 'read' && a.file_sha256 !== base.sha) {
+    setBase({ text: now, sha: a.file_sha256 })
+    setV(now)
+  }
+
+  useDirty(v !== null && Boolean(base) && v !== base.text && !staged)
   const show = () => x.run(async () => {
     const made = await stDoor('POST', '/memory/edit/preview', body())
 
@@ -7827,7 +8344,7 @@ function StSoul({ t, w, profile, who, q }) {
   })
   let kids
 
-  if (q.isError) kids = [stNote('e', { bad: true, text: w('The soul could not be read: {why}', { why: causeOf(t, q.error) }) })]
+  if (q.isError && !a) kids = [stNote('e', { bad: true, text: w('The soul could not be read: {why}', { why: causeOf(t, q.error) }) })]
   else if (!a) kids = [agText(w('Reading'), 'r')]
   else if (a.state !== 'read') kids = [stNote('e', { bad: true, text: w('The soul could not be read: {why}', { why: text(a.reason) || w('no reason given') }) })]
   else if (staged) {
@@ -7839,7 +8356,7 @@ function StSoul({ t, w, profile, who, q }) {
     kids = [
       h('p', { key: 'm', style: { ...muted, margin: 0, fontSize: '0.82rem' } }, w('A change to {who}\'s soul is staged for your approval and shown as a diff. It applies from {who}\'s next conversation.', { who })),
       h(AgFold, { key: 'f', src: now, w }),
-      stRow(stBtn(w('Edit soul'), () => setV(now), 'e'))
+      stRow(stBtn(w('Edit soul'), () => { setBase({ text: now, sha: a.file_sha256 }); setV(now) }, 'e', q.isFetching))
     ]
   } else {
     kids = [
@@ -7847,7 +8364,7 @@ function StSoul({ t, w, profile, who, q }) {
       h('p', { key: 'c', style: { ...muted, margin: 0, fontSize: '0.75rem' } }, w('{n} characters', { n: Array.from(v).length }, '{n} character')),
       current && !refusal && Array.isArray(current.diff) ? h('pre', { key: 'd', dir: 'auto', 'aria-label': w('Show changes'), style: { ...line, ...wrap, margin: 0, padding: '0.6rem', fontSize: '0.75rem', whiteSpace: 'pre-wrap', maxHeight: '18rem', overflow: 'auto' } }, current.diff.map(text).join('\n')) : null,
       refusal ? stNote('rf', { bad: true, text: refusal }) : null,
-      stRow(stBtn(w('Show changes'), show, 'p', x.busy || v === now), stBtn(w('Stage for approval'), stage, 's', x.busy || !current || Boolean(refusal)), stBtn(w('Close'), () => { setV(null); setSeen(null); x.clear() }, 'x', x.busy))
+      stRow(stBtn(w('Show changes'), show, 'p', x.busy || v === base.text), stBtn(w('Stage for approval'), stage, 's', x.busy || !current || Boolean(refusal)), stBtn(w('Close'), () => { setV(null); setSeen(null); x.clear() }, 'x', x.busy))
     ]
   }
 
@@ -7855,9 +8372,12 @@ function StSoul({ t, w, profile, who, q }) {
 }
 
 function StManage({ t, w, profile, name, scope, onClose }) {
-  const staff = agQuery('staff', profile, scope, () => stGet(stPath(profile)))
-  const options = agQuery('options', profile, scope, () => stGet('/staff-options'))
-  const soul = agQuery('soul', profile, scope, () => get(`/memory/edit/read?agent=${enc(profile)}&file=SOUL.md`))
+  // Read again each time Manage opens: what was saved a moment ago is what it shows.
+  const fresh = { refetchOnMount: 'always' }
+  const staff = agQuery('staff', profile, scope, () => stGet(stPath(profile)), fresh)
+  const options = agQuery('options', profile, scope, () => stGet('/staff-options'), fresh)
+  const soul = agQuery('soul', profile, scope, () => get(`/memory/edit/read?agent=${enc(profile)}&file=SOUL.md`), fresh)
+  const [leave, asking] = useLeave(w, () => ST_BUSY.n > 0)
   const d = isObj(staff.data) ? staff.data : null
   const again = () => stAgain('staff')
   const why = (k, key) => stNote('e', { bad: true, text: w(key, { why: text(d[k]) || w('no reason given') }) })
@@ -7866,13 +8386,14 @@ function StManage({ t, w, profile, name, scope, onClose }) {
   const list = (k, label, kids) => h('ul', { key: k, 'aria-label': label, style: flex('0.5rem', { margin: 0, padding: 0, maxHeight: '24rem', overflow: 'auto' }) }, kids)
   let parts
 
-  if (staff.isError) parts = [agText(w('{who}\'s profile could not be read: {error}', { who: name, error: causeOf(t, staff.error) }), 'e', warn)]
+  // a re-read that fails keeps the editors and whatever is typed in them
+  if (staff.isError && !d) parts = [agText(w('{who}\'s profile could not be read: {error}', { who: name, error: causeOf(t, staff.error) }), 'e', warn)]
   else if (!d) parts = [agText(w('Reading {who}\'s profile', { who: name }), 'r')]
   else {
     parts = [
       // A profile row that could not be read offers no description or model to edit: an empty box saved over the real text would replace it.
       d.profile_error ? agBox('st-u', w('Description and model'), [stNote('e', { bad: true, text: w('{who}\'s description and model could not be read: {error}', { who: name, error: text(d.profile_error) }) })]) : h(StDescription, { key: 'd', t, w, profile, who: name, value: text(d.description) }),
-      d.profile_error ? null : h(StModel, { key: 'm', t, w, profile, who: name, held: d.model ? { provider: text(d.provider), model: text(d.model) } : null, options: options.isError ? { models: null } : options.data }),
+      d.profile_error ? null : h(StModel, { key: 'm', t, w, profile, who: name, held: d.model ? { provider: text(d.provider), model: text(d.model) } : null, options: options.isError && !options.data ? { models: null } : options.data }),
       h(StSoul, { key: 's', t, w, profile, who: name, q: soul }),
       agBox('st-s', w('Skills'), [skills
         ? list('l', w('Skills'), skills.map((s, i) => stSkillRow(t, w, profile, name, s, s.enabled === false ? w('Off') : w('On'), again, `${text(s.name)}:${i}`)))
@@ -7896,11 +8417,371 @@ function StManage({ t, w, profile, name, scope, onClose }) {
 
   const head = h('div', { key: 'h', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' } },
     h('h2', { dir: 'auto', style: { ...wrap, fontSize: '1.15rem', fontWeight: 600, margin: 0 } }, w('Manage {name}', { name })),
-    stBtn(w('Close'), onClose, 'x'))
+    onClose ? stBtn(w('Close'), leave(onClose), 'x') : null)
 
-  return h('section', { 'aria-label': w('Manage {name}\'s profile', { name }), style: flex('0.75rem') }, head, ...parts)
+  return h('section', { 'aria-label': w('Manage {name}\'s profile', { name }), style: flex('0.75rem') }, head, asking, ...parts)
 }
 // <<< staff-manage
+// >>> staff-screens (M621): the squad page's "Hire a team mate" and "Manage your staff" as screens of this app (the console's staff.js), with nothing opening the web.
+// Manage is the agent page's StManage behind a list of the staff. Hire is the console's two ways (Create, one form; Build, five steps) on the same routes: GET /staff-options,
+// /staff-skills and /staff-hub, and ONE write, POST /staff, through stDoor. None of them asks a passkey on the server; a soul still waits for the owner's approval.
+const STAFF_PATH = `/${ID}-staff`
+const HIRE_PATH = `/${ID}-hire`
+const HIRE_MS = 200000 // Hermes may copy a whole profile and seed its skills; the console's server waits 180 s
+// The button that opened a screen takes the focus when its page is drawn again (closing a screen never drops focus on the page's start).
+const BACK = { to: '' }
+const backRef = key => el => {
+  if (el && BACK.to === key && el.focus) {
+    BACK.to = ''
+    el.focus()
+  }
+}
+const stOpen = (path, key, then) => () => {
+  BACK.to = key
+
+  if (then) then()
+
+  host.navigate(path)
+}
+const stName = /^[a-z0-9][a-z0-9_-]{0,63}$/
+const ST_RESERVED = ['hermes', 'default', 'test', 'tmp', 'root', 'sudo']
+const nameProblem = (w, name, taken) => (!name ? ''
+  : !stName.test(name) ? w('Use lowercase letters, digits, _ and -, starting with a letter or a digit (64 at most).')
+    : ST_RESERVED.includes(name) ? w('The name {name} is reserved.', { name })
+      : taken.includes(name) ? w('There is already a profile called {name}.', { name }) : '')
+const staffLabel = p => officeLabel('', p && p.display_name, text(p && p.name))
+// Two team mates can have one display name: then each says its profile id too.
+const staffName = (all, p) => (all.filter(x => staffLabel(x) === staffLabel(p)).length > 1 ? `${staffLabel(p)} (${text(p.name)})` : staffLabel(p))
+// M620: a hire outlives its page: what is being made, how it ended, and the part that takes the focus next.
+const HIRE = { running: '', hired: null, failed: null, seen: false, land: '', tell: null }
+const landRef = key => el => {
+  if (el && HIRE.land === key && el.focus) {
+    HIRE.land = ''
+    el.focus()
+  }
+}
+const landOn = key => ({ 'data-land': key, ref: landRef(key) })
+const onEnter = go => e => {
+  // Enter that only accepts an input method's composition is not a submit
+  if (e.key !== 'Enter' || (e.nativeEvent && e.nativeEvent.isComposing)) return
+
+  e.preventDefault()
+  go()
+}
+const stSlowly = err => /timed?[ -]?out|abort/i.test(text(err && err.message)) || [408, 504].includes(statusOf(err))
+const stPage = (...kids) => h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '1.25rem clamp(0.5rem, 3vw, 1.5rem)' }) }, h('div', { style: flex('0.75rem', { width: '100%', maxWidth: '52rem', marginInline: 'auto' }) }, ...kids))
+const stHead = (w, title, sub, back, off) => h('header', { key: 'h', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.5rem' } },
+  h('div', { style: flex('0.2rem', { flex: '1 1 16rem' }) }, h('h1', { style: { fontSize: '1.5rem', fontWeight: 700, margin: 0 } }, title), sub ? h('p', { style: { ...muted, margin: 0, fontSize: '0.875rem' } }, sub) : null),
+  stBtn(w('Close'), back, 'x', off))
+const stInput = (label, value, onChange, extra, hint, bad) => h('label', { key: label, style: flex('0.2rem') },
+  h('span', { style: { fontSize: '0.82rem', fontWeight: 600 } }, label),
+  h(extra && extra.rows ? 'textarea' : 'input', { dir: 'auto', 'aria-label': label, value, style: stField(), onChange: e => onChange(e.target.value), ...extra }),
+  hint ? h('span', { role: bad ? 'alert' : undefined, style: { ...(bad ? warn : muted), fontSize: '0.75rem' } }, hint) : null)
+const stCheck = (label, checked, onChange, k, off, note) => h('label', { key: k, style: { display: 'flex', gap: '0.5rem', alignItems: 'baseline', flexWrap: 'wrap', opacity: off ? 0.5 : 1, minHeight: tapMin('1.5rem'), flexShrink: 0 } },
+  h('input', { type: 'checkbox', checked, disabled: off, 'aria-label': label, onChange: e => onChange(Boolean(e.target.checked)) }),
+  h('span', { dir: 'auto', style: { ...wrap, fontSize: '0.85rem' } }, label),
+  note ? h('span', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.75rem' } }, note) : null)
+
+// A model, grouped by provider as Hermes lists them; a filter never hides the one chosen. '' is "inherit".
+function StPick({ w, models, value, onChange, filter, empty, label }) {
+  const at = value ? `${value.provider}\u0000${value.model}` : ''
+  const need = (filter || '').trim().toLowerCase()
+
+  return h('select', { 'aria-label': label, value: at, disabled: !models, style: stField(), onChange: e => { const [provider, model] = String(e.target.value).split('\u0000'); onChange(model ? { provider, model } : null) } },
+    h('option', { value: '' }, empty || w('Inherit from clone / default')),
+    (models || []).filter(isObj).map(p => {
+      const shown = (Array.isArray(p.models) ? p.models : []).map(text).filter(m => !need || `${m} ${text(p.name)}`.toLowerCase().includes(need) || at === `${text(p.provider)}\u0000${m}`)
+
+      return shown.length ? h('optgroup', { key: text(p.provider), label: p.authenticated ? text(p.name) : w('{name} (not signed in)', { name: text(p.name) }) }, shown.map(m => h('option', { key: m, value: `${text(p.provider)}\u0000${m}` }, m))) : null
+    }))
+}
+
+function StaffPage() {
+  const t = useLang()
+  const w = t.w
+  const scope = useScope()
+  const [picked, setPicked] = useState(() => hashQ().profile || 'default')
+  const options = agQuery('people', '*', scope, () => stGet('/staff-options'), { refetchOnMount: 'always' })
+  const listed = isObj(options.data) && Array.isArray(options.data.profiles) ? options.data.profiles.filter(p => isObj(p) && text(p.name)) : null
+  // Asked for a profile the list does not hold yet (a new hire) while the list is being read: wait, never show another one.
+  const profiles = listed && options.isFetching && !listed.some(p => p.name === picked) ? null : listed
+  // A write in flight keeps the chosen team mate and the page, so its answer is shown.
+  const [leave, asking] = useLeave(w, () => ST_BUSY.n > 0)
+  const chosen = profiles && !profiles.some(p => p.name === picked) && profiles.length ? text(profiles[0].name) : picked
+  const busy = ST_BUSY.n > 0
+  const back = leave(() => host.navigate(SQUAD_PATH))
+
+  const one = profiles && profiles.find(p => p.name === chosen)
+
+  return stPage(
+    stHead(w, w('Manage your staff'), w('Edit a team mate\'s profile. Each change is saved on its own.'), back, busy),
+    busy ? stNote('b', { text: w('Waiting for: {what}. The buttons here work again when it is done.', { what: ST_BUSY.what.join(', ') }) }) : null,
+    asking,
+    options.isError && !options.data ? stNote('e', { bad: true, text: w('Your staff could not be read: {error}', { error: causeOf(t, options.error) }) })
+      : !profiles ? agText(w('Reading your staff'), 'r')
+        : h('nav', { key: 'n', 'aria-label': w('Staff'), style: { display: 'flex', flexWrap: 'wrap', gap: '0.4rem' } }, profiles.map(p => h('button', {
+          key: p.name, type: 'button', disabled: busy, 'aria-current': p.name === chosen ? 'true' : undefined,
+          style: { ...button, minHeight: tapMin('2.25rem'), ...(p.name === chosen ? { borderColor: PRIMARY, fontWeight: 700 } : null) }, ...ring, onClick: p.name === chosen ? undefined : leave(() => setPicked(p.name))
+        }, staffName(profiles, p)))),
+    profiles && one ? h(StManage, { key: chosen, t, w, profile: chosen, name: staffName(profiles, one), scope }) : null)
+}
+
+// The console's five steps; a clone brings its skills, so Build always starts a fresh profile.
+const STEPS = () => ['Identity', 'Model', 'Skills', 'MCP servers', 'Review']
+const NO_SERVER = { name: '', url: '', auth: '', bearer_token: '', command: '', args: '', env: '' }
+
+function StServers({ w, list, set, draft, setDraft, kind, setKind }) {
+  const put = k => v => setDraft({ ...draft, [k]: v })
+  const ready = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(draft.name) && (kind === 'http' ? /^https?:\/\//.test(draft.url) : Boolean(draft.command.trim()))
+  const add = () => {
+    const s = { name: draft.name }
+
+    if (kind === 'http') {
+      s.url = draft.url.trim()
+
+      if (draft.auth) s.auth = draft.auth
+      if (draft.auth === 'header' && draft.bearer_token) s.bearer_token = draft.bearer_token
+    } else {
+      s.command = draft.command.trim()
+      s.args = draft.args.split(/[\s,]+/).filter(Boolean)
+      s.env = {}
+
+      for (const row of draft.env.split('\n')) {
+        const at = row.indexOf('=')
+
+        if (at > 0) s.env[row.slice(0, at).trim()] = row.slice(at + 1).trim()
+      }
+    }
+
+    set([...list, s])
+    setDraft(NO_SERVER)
+  }
+
+  return h('div', { style: flex('0.6rem') },
+    list.length ? h('ul', { style: flex('0.3rem', { margin: 0, padding: 0 }) }, list.map((s, i) => h('li', { key: `${s.name}${i}`, style: { listStyle: 'none', display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' } },
+      h('span', { dir: 'auto', style: { ...wrap, fontFamily: MONO, fontSize: '0.82rem' } }, s.name), h('span', { style: { ...muted, fontSize: '0.75rem' } }, s.url ? 'HTTP' : w('Command')),
+      stBtn(w('Remove'), () => set(list.filter((x, j) => j !== i)), 'r', false, { 'aria-label': `${w('Remove')} ${s.name}` })))) : agText(w('No MCP servers yet. They are added when you hire, not before.'), 'none'),
+    h('select', { 'aria-label': w('Transport'), value: kind, style: stField(), onChange: e => setKind(e.target.value) }, h('option', { value: 'http' }, 'HTTP'), h('option', { value: 'stdio' }, w('Command (stdio)'))),
+    stInput(w('Name'), draft.name, put('name'), { autoComplete: 'off', spellCheck: false }),
+    ...(kind === 'http' ? [
+      stInput(w('URL'), draft.url, put('url'), { autoComplete: 'off', spellCheck: false }),
+      h('select', { key: 'a', 'aria-label': w('Sign-in'), value: draft.auth, style: stField(), onChange: e => put('auth')(e.target.value) }, h('option', { value: '' }, w('None')), h('option', { value: 'header' }, w('Bearer token')), h('option', { value: 'oauth' }, w('OAuth'))),
+      draft.auth === 'header' ? stInput(w('Bearer token'), draft.bearer_token, put('bearer_token'), { type: 'password', autoComplete: 'off' }, w('Kept in the profile\'s own private settings; Mission Control never stores it.')) : null
+    ] : [
+      stInput(w('Command'), draft.command, put('command'), { autoComplete: 'off', spellCheck: false }),
+      stInput(w('Arguments'), draft.args, put('args'), { autoComplete: 'off', spellCheck: false }, w('Separated by spaces or commas.')),
+      stInput(w('Environment'), draft.env, put('env'), { rows: 3, spellCheck: false }, w('One KEY=value a line.'))
+    ]),
+    stRow(stBtn(w('Add server'), add, 'add', !ready)))
+}
+
+function HireForm({ t, w, options, mode, busy, onHire, onBack }) {
+  const taken = options.profiles.map(p => text(p.name))
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [model, setModel] = useState(null)
+  const [cloneFrom, setClone] = useState('default')
+  const [cloneAll, setCloneAll] = useState(false)
+  const [noSkills, setNoSkills] = useState(false)
+  const [at, setAt] = useState(0)
+  const [filter, setFilter] = useState('')
+  const [keepAll, setKeepAll] = useState(true)
+  const [kept, setKept] = useState(null)
+  const [hub, setHub] = useState([])
+  const [query, setQuery] = useState('')
+  const [asked, setAsked] = useState('')
+  const [servers, setServers] = useState([])
+  const [draft, setDraft] = useState(NO_SERVER)
+  const [kind, setKind] = useState('http')
+  const scope = useScope()
+  const build = mode === 'build'
+  const skills = agQuery('bundle', build && !keepAll ? 'default' : '', scope, () => stGet('/staff-skills?agent=default'))
+  const found = agQuery(`hub:${asked}`, asked, scope, () => stGet(`/staff-hub?q=${enc(asked)}`))
+  const bundle = isObj(skills.data) && Array.isArray(skills.data.skills) ? skills.data.skills.filter(isObj) : null
+  const on = s => (kept && Object.hasOwn(kept, s.name) ? kept[s.name] : s.enabled !== false)
+  const problem = nameProblem(w, name, taken)
+  const named = Boolean(name) && !problem
+  const drafting = Object.values(draft).some(v => v.trim())
+  const picked = hub.map(s => s.identifier)
+  const body = () => {
+    const out = build
+      ? { name, clone_from: null, mcp_servers: servers, hub_skills: picked }
+      : { name, clone_from: cloneFrom || null, clone_all: Boolean(cloneFrom) && cloneAll, no_skills: !cloneFrom && noSkills }
+
+    if (description.trim()) out.description = description.trim()
+    if (model) { out.provider = model.provider; out.model = model.model }
+    if (build && !keepAll && bundle) out.keep_skills = bundle.filter(on).map(s => text(s.name))
+
+    return out
+  }
+  const go = n => {
+    HIRE.land = `step${n}`
+    setAt(n)
+  }
+
+  useDirty(!busy && Boolean(name || description || model || servers.length || drafting || hub.length))
+
+  const nameBox = stInput(build ? w('Profile name') : w('Name'), name, v => setName(v.trim().toLowerCase()), { autoComplete: 'off', spellCheck: false, placeholder: w('e.g. scout'), maxLength: 64, ...landOn(build ? 'step0' : 'create'), onKeyDown: onEnter(() => { if (named && !busy) build ? go(1) : onHire(body()) }) }, problem || w('Lowercase letters, digits, _ and -.'), Boolean(problem))
+  const desc = stInput(w('Description (optional)'), description, setDescription, { rows: 3, maxLength: 2000 }, build ? w('What this team mate is for.') : w('Tasks are routed to team mates by their role in it.'))
+  const hireBtn = stBtn(busy ? w('Hiring') : w('Hire'), () => onHire(body()), 'go', !named || busy, { 'data-hire': '1', style: { ...button, fontWeight: 700 } })
+
+  if (!build) {
+    return h('div', { style: flex('0.75rem') }, nameBox,
+      h('label', { key: 'c', style: flex('0.2rem') }, h('span', { style: { fontSize: '0.82rem', fontWeight: 600 } }, w('Clone setup from')),
+        h('select', { 'aria-label': w('Clone setup from'), value: cloneFrom, style: stField(), onChange: e => setClone(e.target.value) },
+          h('option', { value: '' }, w('None (a blank profile)')), options.profiles.map(p => h('option', { key: p.name, value: p.name }, staffLabel(p) === p.name ? p.name : `${staffLabel(p)} (${p.name})`)))),
+      desc,
+      h(StPick, { w, label: w('Model (optional)'), models: options.models, value: model, onChange: setModel }),
+      options.models ? null : stNote('me', { bad: true, text: w('The model list could not be read: {why}', { why: text(options.models_error) || w('no reason given') }) }),
+      h('fieldset', { style: { ...line, ...flex('0.4rem'), padding: '0.6rem' } }, h('legend', { style: { fontSize: '0.82rem' } }, w('Advanced')),
+        stCheck(w('Clone everything (memories, sessions, skills, state)'), Boolean(cloneFrom) && cloneAll, setCloneAll, 'ca', !cloneFrom),
+        stCheck(w('Don\'t seed the bundled skills'), !cloneFrom && noSkills, setNoSkills, 'ns', Boolean(cloneFrom))),
+      stRow(stBtn(w('Back'), onBack, 'b', busy), hireBtn))
+  }
+
+  const labels = STEPS().map(k => w(k))
+  let step
+
+  if (at === 0) step = [nameBox, desc]
+  else if (at === 1) {
+    step = [stInput(w('Find a model'), filter, setFilter, { type: 'search' }),
+      h(StPick, { key: 'm', w, label: w('Model'), models: options.models, value: model, filter, empty: w('Use the default (set later)'), onChange: setModel }),
+      options.models ? null : stNote('me', { bad: true, text: w('The model list could not be read.') })]
+  } else if (at === 2) {
+    const rows = isObj(found.data) && Array.isArray(found.data.results) ? found.data.results.filter(isObj) : null
+
+    step = [stCheck(w('Start from the full bundled skill set'), keepAll, setKeepAll, 'ka'),
+      keepAll ? null : skills.isError ? stNote('se', { bad: true, text: w('The skills could not be read, so the full bundle will be kept: {error}', { error: causeOf(t, skills.error) }) })
+        : !bundle ? agText(w('Reading the bundled skills'), 'sr')
+          : h('div', { key: 'sl', style: flex('0.25rem', { maxHeight: '18rem', overflow: 'auto' }) }, agText(w('The bundled skills. Any you untick, and any bundled skill not listed here, is turned off; untick all and none is seeded.'), 'sh'),
+            bundle.map(s => stCheck(text(s.name), on(s), v => setKept({ ...kept, [s.name]: v }), s.name, false, cut(text(s.description), 160)))),
+      stInput(w('Install from the skills hub (optional)'), query, setQuery, { type: 'search', maxLength: 200, onKeyDown: onEnter(() => setAsked(query.trim())) }),
+      stRow(stBtn(w('Search'), () => setAsked(query.trim()), 'hs', !query.trim())),
+      !asked ? null : found.isError ? stNote('he', { bad: true, text: causeOf(t, found.error) }) : !rows ? agText(w('Searching the hub'), 'hr')
+        : !rows.length ? agText(w('The hub has nothing for {query}.', { query: asked }), 'hn')
+          : h('div', { key: 'hl', style: flex('0.25rem', { maxHeight: '18rem', overflow: 'auto' }) }, rows.map(r => stCheck(text(r.name) || text(r.identifier), picked.includes(r.identifier), v => setHub(v ? [...hub, r] : hub.filter(s => s.identifier !== r.identifier)), r.identifier, false, cut(text(r.description), 160))))]
+  } else if (at === 3) step = [h(StServers, { key: 'sv', w, list: servers, set: setServers, draft, setDraft, kind, setKind })]
+  else {
+    const b = body()
+    const rows = [
+      [w('Name'), b.name], [w('Description'), b.description || w('None')], [w('Model'), b.model ? `${b.model} (${b.provider})` : w('The default, set later')],
+      [w('Skills'), !b.keep_skills ? w('The full bundled set') : b.keep_skills.length ? w('{n} kept on; every other skill off', { n: b.keep_skills.length }) : w('None: the bundle is not seeded')],
+      [w('From the hub'), b.hub_skills.join(', ') || w('None')], [w('MCP servers'), b.mcp_servers.map(s => s.name).join(', ') || w('None')]
+    ]
+
+    step = [h('h2', { key: 't', style: sectionLabel }, w('What will be made')),
+      h('dl', { key: 'dl', style: flex('0.3rem', { margin: 0 }) }, rows.map(([k, v]) => h('div', { key: k, style: { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' } }, h('dt', { style: { ...muted, minWidth: '8rem' } }, k), h('dd', { dir: 'auto', style: { ...wrap, margin: 0 } }, v)))),
+      // What each server would run is said before the press that makes it.
+      ...b.mcp_servers.map((s, i) => agText(`${s.name}: ${s.url || [s.command, ...s.args].join(' ')}`, `run${i}`)),
+      agText(w('Nothing is made until you press Hire. Its gateway is not started yet; start it when it should take work.'), 'ng')]
+  }
+
+  return h('div', { style: flex('0.75rem') },
+    h('ol', { 'aria-label': w('Steps'), style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem', margin: 0, padding: 0 } }, labels.map((label, i) => h('li', { key: i, style: { listStyle: 'none' } },
+      stBtn(`${i + 1}. ${label}`, () => go(i), 's', busy || (i > at && !named), { 'aria-current': i === at ? 'step' : undefined, style: { ...button, ...(i === at ? { borderColor: PRIMARY, fontWeight: 700 } : null) } })))),
+    // the step's own box takes the focus after Next or Back (the first step: its name field)
+    h('div', { key: `at${at}`, tabIndex: -1, style: flex('0.75rem'), ...(at ? landOn(`step${at}`) : null) }, ...step),
+    stRow(stBtn(w('Back'), () => (at === 0 ? onBack() : go(at - 1)), 'b', busy),
+      at < 4 ? stBtn(w('Next'), () => go(at + 1), 'n', busy || !named || (at === 3 && drafting), at === 3 && drafting ? { title: w('Add the server, or clear its fields, first') } : undefined) : hireBtn))
+}
+
+const hiredLines = (w, a) => [
+  a.listed ? w('{name} is on the roster.', { name: text(a.name) }) : w('{name} was made, but the roster does not show it yet.', { name: text(a.name) }),
+  a.model_set === true ? w('Its model is set.') : a.model_set === false && a.model_error ? w('Its model was not set: {error}', { error: text(a.model_error) }) : null,
+  a.mcp_written ? w('{n} MCP servers written.', { n: a.mcp_written }, '{n} MCP server written.') : null,
+  a.skills_disabled ? w('{n} bundled skills turned off.', { n: a.skills_disabled }, '{n} bundled skill turned off.') : null,
+  a.hub_installs ? w('{n} hub installs are still running.', { n: a.hub_installs }, '{n} hub install is still running.') : null,
+  a.hub_installs_failed ? w('{n} hub installs could not be started.', { n: a.hub_installs_failed }, '{n} hub install could not be started.') : null,
+  w('Its gateway is not started.')
+].filter(Boolean)
+
+function HirePage() {
+  const t = useLang()
+  const w = t.w
+  const scope = useScope()
+  const [mode, setMode] = useState(null)
+  const [, setTick] = useState(0)
+  const [leave, asking] = useLeave(w)
+  const q = agQuery('people', '*', scope, () => stGet('/staff-options'))
+  const options = isObj(q.data) && Array.isArray(q.data.profiles) ? { ...q.data, profiles: q.data.profiles.filter(p => isObj(p) && text(p.name)) } : null
+  const { hired, running } = HIRE
+
+  if (hired) HIRE.seen = true
+
+  useEffect(() => {
+    HIRE.tell = () => setTick(n => n + 1)
+
+    // a result that was shown is gone once the page is left; one that arrived while away is shown on the way back
+    return () => {
+      HIRE.tell = null
+
+      if (HIRE.seen) Object.assign(HIRE, { hired: null, seen: false })
+    }
+  }, [])
+
+  const drop = () => Object.assign(HIRE, { hired: null, seen: false, failed: null })
+  const out = path => () => {
+    drop()
+    host.navigate(path)
+  }
+  const back = leave(out(SQUAD_PATH))
+  const told = () => HIRE.tell && HIRE.tell()
+  const hire = body => {
+    if (HIRE.running) return
+
+    const what = w('hiring {name}', { name: body.name })
+
+    Object.assign(HIRE, { running: body.name, failed: null })
+    stBusy(1, what)
+    told()
+    stDoor('POST', '/staff', body, HIRE_MS).then(async a => {
+      // the squad, the office and the staff list are read again: there is one more of them
+      ROSTER = { at: 0, scope: null, by: '', p: null }
+
+      if (queryClient && queryClient.refetchQueries) {
+        for (const k of ['squad', 'office', 'ag']) queryClient.refetchQueries({ queryKey: [ID, k] })
+
+        // the staff list is waited for, so "Manage" opens the new one
+        await within(Promise.resolve(queryClient.refetchQueries({ queryKey: [ID, 'ag', 'people'] }))).catch(() => null)
+      }
+
+      Object.assign(HIRE, { hired: isObj(a) ? a : {}, land: 'hired' })
+    }, err => {
+      HIRE.failed = stSlowly(err) ? w('{why}. {name} may still be being made. Check the squad before trying again.', { why: causeOf(t, err), name: body.name }) : causeOf(t, err)
+    }).then(() => {
+      HIRE.running = ''
+      stBusy(-1, what)
+      told()
+    })
+    told()
+  }
+  const pick = key => () => {
+    Object.assign(HIRE, { failed: null, land: key === 'build' ? 'step0' : 'create' })
+    setMode(key)
+  }
+  const choice = (key, title, line_) => h('button', { key, type: 'button', style: { ...button, height: 'auto', padding: '0.8rem', textAlign: 'start', ...flex('0.2rem') }, ...ring, onClick: pick(key) },
+    h('strong', null, title), h('span', { style: { ...muted, fontWeight: 400 } }, line_))
+
+  return stPage(
+    stHead(w, hired ? w('Hired') : mode === 'build' ? w('Build a team mate') : mode === 'create' ? w('Create a team mate') : w('Hire a team mate'), hired ? '' : w('A new Mission Control profile: its own soul, model, skills and tools.'), back),
+    asking,
+    running ? stNote('r', { text: w('Hiring {name}. This can take several minutes. You can leave this page; the result is shown here.', { name: running }) }) : null,
+    hired
+      ? h('div', { key: 'hd', tabIndex: -1, ...landOn('hired') }, agBox('hd', w('{name} joined the squad', { name: text(hired.name) }), [
+        h('ul', { key: 'l', role: 'status', style: flex('0.3rem', { margin: 0, paddingInlineStart: '1.1rem', fontSize: '0.875rem' }) }, hiredLines(w, hired).map(l => h('li', { key: l, dir: 'auto' }, l))),
+        stRow(stBtn(w('Done'), out(SQUAD_PATH), 'd'),
+          stBtn(w('Manage {name}', { name: text(hired.name) }), out(`${STAFF_PATH}?profile=${enc(text(hired.name))}`), 'm'),
+          openAgent(text(hired.name)) ? stBtn(w('Open {name}', { name: text(hired.name) }), () => { const go = openAgent(text(hired.name)); drop(); go() }, 'o') : null)
+      ]))
+      : q.isError && !q.data ? stNote('e', { bad: true, text: w('Your staff could not be read: {error}', { error: causeOf(t, q.error) }) })
+        : !options ? agText(w('Reading your staff and the models'), 'r')
+          : !mode ? (running ? null : h('div', { key: 'c', role: 'group', 'aria-label': w('How to hire'), style: flex('0.6rem') },
+            choice('build', w('Build'), w('Step by step: name, model, skills, MCP servers, then review.')),
+            choice('create', w('Create'), w('One form: name it, clone an existing agent\'s setup, pick a model.'))))
+            : h(HireForm, { key: mode, t, w, options, mode, busy: Boolean(running), onHire: hire, onBack: leave(() => setMode(null)) }),
+    !hired && HIRE.failed ? stNote('n', { bad: true, text: HIRE.failed }) : null)
+}
+// <<< staff-screens
 // >>> agent-page (M612): the console's agent view as a page of this app (#/agents/<profile>): who the agent is and what it is doing, read-only. The reads are the console's own GETs, once on open and again on Refresh,
 // each its own query so one that fails says so on its own block (the roster is the one read the squad page makes, shared through rosterOnce). Writes (skills on and off, Manage) and the live screen stay with the
 // console and the app's own Screen: buttons hand over. Server text is only ever a React child. "What the system enforces" and "Watch" are pages of their own with a way back to this one.
@@ -7917,7 +8798,7 @@ const openWatch = agGo(WATCH_PATH)
 const openControl = agGo(CONTROL_PATH)
 const agBackToList = () => host.navigate(SQUAD_PATH)
 const agBackToAgent = id => () => { AG.profile = id; host.navigate(`${AGENT_PATH}?profile=${enc(id)}`) }
-const agQuery = (k, profile, scope, fn) => useQuery({ queryKey: [ID, 'ag', k, scope, profile], queryFn: fn, enabled: Boolean(profile), staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+const agQuery = (k, profile, scope, fn, more) => useQuery({ queryKey: [ID, 'ag', k, scope, profile], queryFn: fn, enabled: Boolean(profile), staleTime: 60000, refetchOnWindowFocus: false, retry: 0, ...more })
 const agRefresh = () => {
   ROSTER = { at: 0, scope: null, by: '', p: null }
 
@@ -7979,7 +8860,7 @@ const agAbout = (label, lines) => h('details', { key: 'ab', style: { marginInlin
 const agDot = tone => h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '0.45rem', height: '0.45rem', borderRadius: '50%', background: tone || 'var(--ui-stroke-secondary)', alignSelf: 'flex-start', marginTop: '0.4rem' } })
 // The head's three round buttons (chat, configure, details): a stroked glyph, named for a screen reader and the tooltip.
 const AG_ICONS = { chat: 'M21 12a8 8 0 0 1-11.600 7.100L4 20.500l1.400-4.900A8 8 0 1 1 21 12zM8.500 10.500h7M8.500 14h4.500', manage: 'M4 7h9m5 0h2M4 17h2m5 0h9M15.500 4.500v5M8.500 14.500v5', more: 'M5 12h.010M12 12h.010M19 12h.010' }
-const agIcon = (k, label, onClick, open) => (onClick ? h('button', { key: k, type: 'button', 'aria-label': label, title: label, 'aria-expanded': open, style: { ...button, padding: 0, width: tapMin('2.25rem'), height: tapMin('2.25rem'), display: 'grid', placeItems: 'center' }, ...ring, onClick },
+const agIcon = (k, label, onClick, open, ref) => (onClick ? h('button', { key: k, ref, type: 'button', 'aria-label': label, title: label, 'aria-expanded': open, style: { ...button, padding: 0, width: tapMin('2.25rem'), height: tapMin('2.25rem'), display: 'grid', placeItems: 'center' }, ...ring, onClick },
   h('svg', { 'aria-hidden': 'true', width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: k === 'more' ? 3 : 1.6, strokeLinecap: 'round' }, h('path', { d: AG_ICONS[k] }))) : null)
 const agText = (t, k, style = muted, extra) => h('p', { key: k, role: 'status', dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.85rem', ...style } }, t, extra)
 const agOpenConsole = (url, t) => (url ? btn(t.agOpenMc, goTo(url), 'oc', { ...button }) : null)
@@ -8478,7 +9359,7 @@ function AgentPage() {
           asLink(w('What the system enforces for {name} →', { name }), openControl(profile), w('What the system enforces for {name} →', { name }), { fontWeight: 600, textDecoration: 'underline', fontSize: '0.88rem' })),
         h('div', { style: { display: 'flex', gap: '0.4rem' } },
           agIcon('chat', w('Chat with {name}', { name }), act.chat),
-          agIcon('manage', w('Manage {name}\'s profile', { name }), entry ? () => setManaging(!managing) : null, managing ? 'true' : 'false'),
+          agIcon('manage', w('Manage {name}\'s profile', { name }), entry ? () => setManaging(!managing) : null, managing ? 'true' : 'false', backRef('agent-manage')),
           agIcon('more', w('Gateway and dispatch details'), () => setMore(!more), more ? 'true' : 'false'))),
       more ? h('section', { key: 'det', 'aria-label': w('Gateway and dispatch details'), style: { ...line, padding: '0.7rem', ...flex('0.3rem') } },
         h('span', { style: { ...chip, alignSelf: 'flex-start' } }, gword),
@@ -8487,7 +9368,7 @@ function AgentPage() {
         paused.paused ? h('span', { style: { ...chip, alignSelf: 'flex-start' } }, w('Dispatch paused')) : null,
         num(paused.held_dispatches) ? agText(w('{n} Mission Control requests are held for this profile.', { n: num(paused.held_dispatches) }, '{n} Mission Control request is held for this profile.'), 'hd') : null,
         typeof host.navigate === 'function' ? btn(w('New mission for {name}', { name }), () => { NAV.newFor = profile; host.navigate(PROJECTS_PATH) }, 'nm', { ...button, alignSelf: 'flex-start' }) : null) : null,
-      managing && entry ? h(StManage, { key: 'mng', t, w, profile, name, scope, onClose: () => setManaging(false) }) : null,
+      managing && entry ? h(StManage, { key: 'mng', t, w, profile, name, scope, onClose: () => { BACK.to = 'agent-manage'; setManaging(false) } }) : null,
       h(AgStats, { key: 'stats', w, tasks, err: boardErr, asks: asksOf, askErr: needs.isError, drafts, runs }),
       wide ? h('div', { key: 'cols', style: { display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)', gap: '1rem', alignItems: 'start' } }, h('div', { style: flex('1rem') }, mainCol), h('div', { style: flex('1rem') }, side)) : h('div', { key: 'cols', style: flex('0.75rem') }, ...mainCol, ...side),
       consoleUrl ? h('p', { key: 'full', style: { margin: 0 } }, agOpenConsole(consoleUrl, t)) : h('p', { key: 'full', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, t.officeNoAddr))
@@ -8660,6 +9541,341 @@ Object.assign(X.fr, {
 })
 // <<< agent-page
 
+// >>> docs-shelf (M620): the console's Docs screen (docs.js) as a page of this app. The reads are GET /docs (the shelf, filtered by the server) and GET /docs?document=;
+// the TWO writes are the console's own notes in its own database, through docDoor: POST /docs/opened (the bytes that were shown) and POST /docs/pins. No file is written.
+// A document is untrusted: it is drawn by the page's own markdown subset or as plain text (React children only; a link reads "text (address)" and opens nothing).
+const DOCS_PATH = `/${ID}-docs`
+const DOC_WINDOW = 60
+const DOC_ALL = 20000 // lines and characters a line the reader draws: the server returns at most 1,000,000 bytes
+const DOC_WRITES = new Set(['POST /docs/opened', 'POST /docs/pins'])
+async function docDoor(verb, path, body) {
+  if (!DOC_WRITES.has(`${verb} ${path}`)) throw new Error('this page does not write there')
+
+  const o = { method: verb, timeoutMs: LIMIT }
+
+  o.body = body
+
+  return within(CTX.rest(path, o), LIMIT)
+}
+const DOC_NONE = { tree: '', agent: '', producer: '', state: '', doc_type: '' }
+const docsPath = f => {
+  const q = Object.entries(f).filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v)}`)
+
+  return q.length ? `/docs?${q.join('&')}` : '/docs'
+}
+// What the reader left, kept while the app runs: the filters, the sort and the card to give the focus back to.
+const DOC = { f: DOC_NONE, search: '', sort: 'recent', show: DOC_WINDOW, id: '', back: '' }
+const docName = (who, p) => {
+  const look = who && who.looks && who.looks.get ? who.looks.get(p) : null
+
+  return (look && look.label) || cap1(text(p))
+}
+const docWhen = at => (at > 0 ? new Date(at * 1000).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
+const docWhenLine = (w, d) => `${docWhen(num(d.generated_at)) || w('at an unrecorded time')} (${d.generated_at_source === 'filename' ? w('from the file name') : w('from the file\'s modified time, because its name carries no timestamp')})`
+const docProducer = (w, d) => {
+  const p = isObj(d.producer) ? d.producer : {}
+
+  if (p.kind === 'cron_job') {
+    const named = w('Scheduled job {name}', { name: text(p.name) || text(p.id) || w('with no id') })
+
+    return p.available === false && p.reason ? `${named} (${text(p.reason)})` : named
+  }
+
+  if (p.kind === 'workspace') return p.run ? w('Workspace {id}, run {run}', { id: text(p.id) || w('unnamed'), run: text(p.run) }) : w('Workspace {id}', { id: text(p.id) || w('unnamed') })
+
+  return w('Producer unavailable')
+}
+const docKind = (w, k) => {
+  const word = text(k) || 'document'
+
+  return own({ report: w('Report'), research: w('Research'), 'run output': w('Run output'), document: w('Document') }, word) || cap1(word)
+}
+// A word of the server's is looked up as its own key only: `constructor` and the like are just text.
+const own = (map, k) => (Object.hasOwn(map, k) ? map[k] : undefined)
+const DOC_STATES = ['new', 'updated', 'read', 'unknown']
+const docStateWord = (w, s) => own({ new: w('NEW'), updated: w('MODIFIED'), read: w('Read'), unknown: w('Read state unavailable') }, s) || s
+// The shelf wears no badge on a read document; a screen reader still hears it.
+function DocState({ w, d, loud }) {
+  const s = (isObj(d.read_state) && text(d.read_state.state)) || 'unknown'
+  const why = own({ new: w('Never opened here'), updated: w('The bytes of this document changed after you read it.'), read: w('Read, and unchanged since'), unknown: w('Read state unavailable') }, s)
+
+  if (s === 'read' && !loud) return h('span', { style: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' } }, docStateWord(w, s))
+
+  return h('span', { title: why, style: { ...chip, ...wash(s === 'new' ? ACC : s === 'updated' ? GREEN : T3, 16) } }, docStateWord(w, s))
+}
+const docTitle = d => {
+  const title = text(d.title) || text(d.relative_path)
+
+  return d.tree === 'cron_output' ? title.replace(/^Cron Job:\s*/, '') || title : title
+}
+const docSelect = (label, value, options, onChange, any) => h('label', { key: label, style: flex('0.15rem', { flex: '1 1 9rem' }) },
+  h('span', { style: { fontSize: '0.75rem', color: T3 } }, label),
+  h('select', { 'aria-label': label, value, style: stField(), onChange: e => onChange(e.target.value) }, any === null ? null : h('option', { value: '' }, any), (value && !options.some(o => o[0] === value) ? [...options, [value, value]] : options).map(([v, l]) => h('option', { key: v, value: v }, l))))
+const docChips = (label, all, value, options, onChange) => h('div', { key: label, role: 'group', 'aria-label': label, style: { display: 'flex', flexWrap: 'wrap', gap: '0.35rem' } },
+  [['', all, null], ...options].map(([v, l, n]) => h('button', {
+    key: v || 'all', type: 'button', 'aria-pressed': value === v ? 'true' : 'false',
+    style: { ...button, minHeight: tapMin('1.9rem'), borderRadius: '999px', ...(value === v ? { borderColor: PRIMARY, fontWeight: 700 } : null) }, ...ring, onClick: () => onChange(v)
+  }, n === null ? l : `${l} ${n}`)))
+// A scheduled run's file: "# Cron Job: <name>", its facts, then the prompt and the answer, or for a script a rule and its output (the console's rule, M134).
+function docCron(content) {
+  const src = String(content || '').replace(/\r\n?/g, '\n')
+  const head = /^# Cron Job:[ \t]*(.*)$/m.exec(src)
+
+  if (!head || head.index !== src.search(/\S/)) return null
+
+  const after = head.index + head[0].length
+  const trim = s => s.replace(/^\n+|\s+$/g, '')
+  const facts = block => String(block).split('\n').map(l => /^\*\*([^*\n]{1,40}):\*\*[ \t]*(.*)$/.exec(l.trim())).filter(Boolean).map(m => [m[1].trim(), m[2].trim()])
+  const answer = src.lastIndexOf('\n## Response\n')
+
+  if (answer >= after) {
+    const prompt = src.indexOf('\n## Prompt\n', after)
+    const asked = prompt !== -1 && prompt < answer
+
+    return { script: false, facts: facts(src.slice(after, asked ? prompt : answer)), prompt: asked ? trim(src.slice(prompt + 11, answer)) : '', answer: trim(src.slice(answer + 13)) }
+  }
+
+  const rule = src.slice(after).search(/\n---[ \t]*\n/)
+
+  if (rule === -1) return null
+
+  const at = after + rule
+
+  return { script: true, facts: facts(src.slice(after, at)), prompt: '', answer: trim(src.slice(src.indexOf('\n', at + 1) + 1)) }
+}
+const docMd = (w, src, k) => {
+  let drawn = null
+
+  try {
+    drawn = md(src, DOC_ALL, DOC_ALL)
+  } catch (err) {
+    drawn = null
+  }
+
+  return h('div', { key: k, style: flex('0.6rem', { fontSize: '0.9rem', lineHeight: 1.55 }) }, drawn || h('div', { dir: 'auto', style: BLOCK }, src),
+    src.split('\n').length > DOC_ALL ? h('p', { key: 'cut', role: 'status', style: warn }, w('Only the first {n} lines are shown here.', { n: DOC_ALL })) : null)
+}
+const docPre = (src, k) => h('pre', { key: k, dir: 'auto', tabIndex: 0, style: { ...line, margin: 0, padding: '0.6rem', fontFamily: MONO, fontSize: '0.75rem', whiteSpace: 'pre', overflow: 'auto', background: DEEP } }, src)
+// What a run was asked is most of the file: drawn only once it is opened.
+function DocAsked({ w, prompt }) {
+  const [open, set] = useState(false)
+
+  return h('div', { style: flex('0.4rem') },
+    h('button', { type: 'button', 'aria-expanded': open ? 'true' : 'false', style: { ...button, alignSelf: 'flex-start' }, ...ring, onClick: () => set(!open) }, `${w('What it was asked')} · ${w('{n} characters', { n: Array.from(prompt).length.toLocaleString() })}`),
+    open ? docMd(w, prompt, 'p') : null)
+}
+const DOC_FACTS = { 'Job ID': 'Job', 'Run Time': 'Ran', Schedule: 'Schedule', Mode: 'Kind', Status: 'Status' }
+function DocBody({ w, content }) {
+  const words = text(content)
+  const run = docCron(words)
+
+  if (!run) return docMd(w, words, 'b')
+
+  return h('div', { style: flex('0.7rem') },
+    h('h3', { style: sectionLabel }, run.script ? w('What the script printed') : w('What it answered')),
+    run.answer ? (run.script ? docPre(run.answer, 'a') : docMd(w, run.answer, 'a')) : h('p', { style: muted }, run.script ? w('The script printed nothing on this run.') : w('The agent wrote no answer on this run.')),
+    run.prompt ? h(DocAsked, { key: 'q', w, prompt: run.prompt }) : null,
+    run.facts.length ? h('details', { key: 'f' }, h('summary', { style: { cursor: 'pointer', fontSize: '0.85rem' } }, w('About this run')),
+      h('dl', { style: flex('0.25rem', { margin: '0.4rem 0 0' }) }, run.facts.map(([k, v], i) => h('div', { key: i, style: { display: 'flex', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.82rem' } }, h('dt', { style: muted }, own(DOC_FACTS, k) ? w(DOC_FACTS[k]) : k), h('dd', { dir: 'auto', style: { ...wrap, margin: 0 } }, k === 'Mode' && v.includes('no_agent') ? w('A script, with no agent') : v))))) : null)
+}
+// One document. Fetching records nothing; once its bytes are on screen the open is recorded, naming their hash, so a refused record leaves the badge as it was.
+function DocReader({ t, w, id, who, onBack, onRead }) {
+  const scope = useScope()
+  const [sent] = useState({ hash: '' })
+  const [noted, setNoted] = useState(null)
+  const q = useQuery({ queryKey: [ID, 'doc', scope, id], queryFn: () => get(`/docs?document=${enc(id)}`), staleTime: 0, gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false, retry: 0 })
+  const d = isObj(q.data) && isObj(q.data.document) ? q.data.document : null
+  const hash = d && /^[0-9a-f]{64}$/.test(text(d.content_hash)) ? d.content_hash : ''
+
+  useEffect(() => {
+    if (!hash || sent.hash === hash) return
+
+    sent.hash = hash
+    docDoor('POST', '/docs/opened', { document: id, content_hash: hash }).then(
+      a => { setNoted({ state: a && a.read_state }); onRead() },
+      err => setNoted({ why: causeOf(t, err) }))
+  }, [hash])
+
+  // Escape, or the sidebar's own Docs row while already here (the route does not move), goes back to the shelf.
+  useEffect(() => {
+    if (typeof document !== 'object' || !document.addEventListener) return undefined
+
+    const key = e => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !/^(INPUT|SELECT|TEXTAREA)$/.test(text(e.target && e.target.tagName))) onBack()
+    }
+    const row = e => {
+      const el = e.target && e.target.closest ? e.target.closest('a,button') : null
+
+      // only the app's own sidebar: another button that happens to say Docs is not it
+      if (el && el.closest('[data-slot^="sidebar"],[data-sidebar]') && text(el.textContent).trim() === t.docsTitle + SUFFIX) onBack()
+    }
+
+    document.addEventListener('keydown', key)
+    document.addEventListener('click', row, true)
+
+    return () => {
+      document.removeEventListener('keydown', key)
+      document.removeEventListener('click', row, true)
+    }
+  }, [id])
+
+  const content = d && isObj(d.content) ? d.content : {}
+  const shown = d && noted && noted.state ? { ...d, read_state: noted.state } : d
+
+  return stPage(
+    h('div', { key: 'top', 'data-docs-reader': '1', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' } },
+      h('button', { type: 'button', autoFocus: true, style: button, ...ring, onClick: onBack }, w('← Back to Docs')), d ? h(DocState, { w, d: shown, loud: true }) : null),
+    noted && noted.why ? h('p', { key: 'no', role: 'alert', style: warn }, w('This open was not recorded, so the badge has not moved: {why}', { why: noted.why })) : null,
+    q.isError && !d ? h('p', { key: 'e', role: 'alert', style: warn }, w('The shelf could not be read: {why}', { why: causeOf(t, q.error) }))
+      : !d ? agText(w('Reading'), 'r') : h('article', { key: 'd', style: flex('0.6rem') },
+        h('h1', { dir: 'auto', style: { ...wrap, fontSize: '1.4rem', fontWeight: 700, margin: 0 } }, text(d.title) || text(d.relative_path)),
+        h('p', { dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.8rem' } }, `${docProducer(w, d)} · ${docName(who, d.profile)} · ${docWhenLine(w, d)}`),
+        h('p', { style: { ...muted, ...wrap, margin: 0, fontSize: '0.8rem' } }, `${w('File')} `, h('code', { title: text(d.path) || text(d.relative_path), style: CODE_CHIP }, (text(d.relative_path) || text(d.path)).split('/').pop())),
+        content.available === false ? h('p', { key: 'u', role: 'status', style: warn }, text(content.reason) || w('This document could not be read.')) : h(DocBody, { key: 'b', w, content: content.content }),
+        content.truncated ? h('p', { key: 't', role: 'status', style: warn }, text(content.truncated_reason) || w('This document was truncated.')) : null))
+}
+const docBack = id => el => {
+  if (el && DOC.back === id && el.focus) {
+    DOC.back = ''
+    el.focus()
+  }
+}
+function DocCard({ w, d, who, pins, busy, onOpen, onPin }) {
+  const title = docTitle(d)
+  const line_ = text(d.excerpt) || (d.cron_status ? w('Cron reported: {status}', { status: text(d.cron_status) }) : docProducer(w, d))
+  const origin = `${docProducer(w, d)} · ${text(d.tree_label) || text(d.tree)}`
+
+  return h('li', { style: { ...line, listStyle: 'none', background: CARD, padding: '0.7rem', minWidth: 0, ...flex('0.35rem') } },
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: '0.4rem' } },
+      h('span', { title: origin, style: { ...muted, fontSize: '0.72rem', marginInlineEnd: 'auto' } }, docKind(w, d.doc_type)),
+      h(DocState, { w, d }),
+      pins && typeof d.pinned === 'boolean' ? h('button', {
+        type: 'button', 'aria-pressed': d.pinned ? 'true' : 'false', disabled: busy, title: d.pinned ? w('Unpin from the top of the shelf') : w('Pin to the top of the shelf'),
+        'aria-label': d.pinned ? w('Unpin {title}', { title }) : w('Pin {title}', { title }),
+        style: { ...button, minHeight: tapMin('1.6rem'), padding: '0 0.4rem', ...(d.pinned ? { borderColor: PRIMARY } : null) }, ...ring, onClick: () => onPin(d)
+      }, d.pinned ? '★' : '☆') : null),
+    h('button', { type: 'button', dir: 'auto', ref: docBack(d.id), 'aria-label': w('Open {title}', { title }), title: text(d.title) || text(d.relative_path), style: { ...linkBtn, color: PRIMARY, fontSize: '0.95rem', textAlign: 'start', whiteSpace: 'normal', padding: 0, ...wrap }, ...ring, onClick: () => onOpen(d.id) }, title),
+    h('p', { dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.8rem', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, line_),
+    isObj(d.producer) && d.producer.available === false && d.excerpt ? h('p', { dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.75rem' } }, docProducer(w, d)) : null,
+    h('p', { style: { ...muted, margin: 0, fontSize: '0.72rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.3rem' } },
+      h('span', { title: docWhenLine(w, d) }, `${docName(who, d.profile)} · ${w('edited {when}', { when: docWhen(num(d.generated_at)) })}`),
+      h('span', null, typeof d.word_count === 'number' ? w('{n} words', { n: d.word_count }, '{n} word') : w('words not counted'))))
+}
+// One job's runs with nothing in them, folded to one row and counted.
+function DocSilent({ w, group, who, onOpen }) {
+  // coming back from one of its runs: still open, the focus on the run that was read
+  const [open, set] = useState(() => group.items.some(d => d.id === DOC.back))
+
+  return h('div', { style: { ...line, ...flex('0.3rem'), padding: '0.4rem 0.7rem' } },
+    h('button', { type: 'button', 'aria-expanded': open ? 'true' : 'false', style: { ...linkBtn, color: PRIMARY, textAlign: 'start', whiteSpace: 'normal' }, ...ring, onClick: () => set(!open) },
+      `${open ? '−' : '+'} ${group.name} · ${w('{n} silent runs', { n: group.items.length }, '{n} silent run')} · ${docName(who, group.items[0].profile)}`),
+    open ? h('ul', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem', margin: 0, padding: 0 } }, group.items.map(d => h('li', { key: d.id, style: { listStyle: 'none' } },
+      h('button', { type: 'button', 'data-doc': d.id, ref: docBack(d.id), title: docWhenLine(w, d), style: button, ...ring, onClick: () => onOpen(d.id) }, docWhen(num(d.generated_at)) || w('at an unrecorded time'))))) : null)
+}
+// The console's three places: pinned above (oldest pin first), the rest as cards, and each job's silent runs folded below them.
+function docShelve(w, list) {
+  const pinned = []
+  const cards = []
+  const groups = new Map()
+
+  for (const d of list) {
+    if (d.pinned) pinned.push(d)
+    else if (!/^silent\b/i.test(text(d.cron_status))) cards.push(d)
+    else {
+      const p = isObj(d.producer) ? d.producer : {}
+      const key = JSON.stringify([d.tree, d.profile, p.id || ''])
+
+      if (!groups.has(key)) groups.set(key, { key, name: text(p.name) || w('Job {id}', { id: text(p.id) || w('with no id') }), items: [] })
+
+      groups.get(key).items.push(d)
+    }
+  }
+
+  pinned.sort((a, b) => num(a.pinned_at) - num(b.pinned_at))
+
+  return { pinned, cards, silent: [...groups.values()], folded: [...groups.values()].reduce((n, g) => n + g.items.length, 0) }
+}
+
+function DocsPage() {
+  const t = useLang()
+  const w = t.w
+  const scope = useScope()
+  const [, setTick] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  // opening Docs shows the shelf, not the document read last
+  useState(() => { DOC.id = '' })
+
+  const set = patch => { Object.assign(DOC, patch); setTick(n => n + 1) }
+  const narrow_ = patch => set({ ...patch, show: DOC_WINDOW })
+  const filter = (k, v) => narrow_({ f: { ...DOC.f, [k]: v } })
+  const q = useQuery({ queryKey: [ID, 'docs', scope, DOC.f], queryFn: () => get(docsPath(DOC.f)), placeholderData: prev => prev, staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+  const who = useQuery({ queryKey: [ID, 'docs-crew', scope], queryFn: () => crew().catch(() => null), staleTime: 600000, refetchOnWindowFocus: false, retry: 0 }).data
+  const reread = () => { if (queryClient && queryClient.refetchQueries) queryClient.refetchQueries({ queryKey: [ID, 'docs'] }) }
+  const open = id => { setNotice(''); set({ id }) }
+
+  if (DOC.id) return h(DocReader, { key: DOC.id, t, w, id: DOC.id, who, onBack: () => set({ back: DOC.id, id: '' }), onRead: reread })
+
+  const data = isObj(q.data) && Array.isArray(q.data.documents) ? q.data : null
+  const all = data ? data.documents.filter(isObj) : []
+  const need = DOC.search.trim().toLowerCase()
+  const found = need ? all.filter(d => [d.title, d.relative_path, d.tree_label, d.excerpt].map(text).join(' ').toLowerCase().includes(need)) : all
+  const ordered = DOC.sort === 'name' ? [...found].sort((a, b) => docTitle(a).localeCompare(docTitle(b))) : DOC.sort === 'words' ? [...found].sort((a, b) => num(b.word_count) - num(a.word_count)) : found
+  const shelf = docShelve(w, ordered)
+  const read = data && isObj(data.read_state) ? data.read_state : {}
+  const pins = data && isObj(data.pins) ? data.pins : {}
+  const avail = data && isObj(data.available_filters) ? data.available_filters : {}
+  const counts = data && isObj(data.counts) ? data.counts : {}
+  const of = k => (Array.isArray(avail[k]) ? avail[k] : [])
+  const gaps = data && data.complete === false ? (Array.isArray(data.sources) ? data.sources : []).filter(s => isObj(s) && s.available === false).map(s => `${text(s.source)} (${text(s.reason) || w('no reason reported')})`).join(', ') : ''
+  const chosen = Object.values(DOC.f).some(Boolean)
+  const active = [DOC.f.agent, DOC.f.producer, DOC.f.state].filter(Boolean).length
+  const pin = d => {
+    setBusy(true)
+    setNotice('')
+    docDoor('POST', '/docs/pins', { document: d.id, pinned: !d.pinned }).then(reread, err => setNotice(causeOf(t, err))).then(() => setBusy(false))
+  }
+  const grid = (items, label) => h('ul', { 'aria-label': label, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 17rem), 1fr))', gap: '0.6rem', margin: 0, padding: 0 } },
+    items.map(d => h(DocCard, { key: d.id, w, d, who, busy, pins: pins.available !== false, onOpen: open, onPin: pin })))
+  const said = (k, words) => h('p', { key: k, role: 'status', dir: 'auto', style: warn }, words)
+  const foot = data && (counts.excluded_files || read.basis || read.open_basis)
+    ? [counts.excluded_files ? w('{n} files in those trees are not documents and were left out. ', { n: counts.excluded_files }, '{n} file in those trees is not documents and was left out. ') : '', text(read.basis), text(read.open_basis), text(pins.basis)].filter(Boolean).join(' ') : ''
+
+  return shell(w('Docs'), w('Living documents your squad writes and keeps up to date.'), [
+    read.available === false ? said('rs', text(read.reason) || w('Read state is unavailable.')) : data ? h('p', { key: 'lg', style: { ...muted, margin: 0, fontSize: '0.78rem' } }, `${w('NEW')}: ${w('new · never opened')} · ${w('MODIFIED')}: ${w('updated since you read it')}`) : null,
+    h('input', { key: 'q', type: 'search', dir: 'auto', 'aria-label': w('Search docs'), placeholder: w('Search docs'), value: DOC.search, style: stField(), onChange: e => narrow_({ search: e.target.value }) }),
+    q.isError ? said('e', w('The shelf could not be read: {why}', { why: causeOf(t, q.error) })) : null,
+    // a filter the server no longer takes would otherwise stay chosen with nothing to pick instead
+    q.isError && chosen ? btn(w('Clear filters'), () => narrow_({ f: DOC_NONE }), 'cf', { ...button, alignSelf: 'flex-start' }) : null,
+    docChips(w('Source tree'), w('All docs'), DOC.f.tree, of('trees').filter(isObj).map(x => [text(x.tree), text(x.label), num(x.count)]), v => filter('tree', v)),
+    docChips(w('Kind'), w('All types'), DOC.f.doc_type, of('doc_types').filter(isObj).map(x => [text(x.doc_type), docKind(w, x.doc_type), num(x.count)]), v => filter('doc_type', v)),
+    h('p', { key: 'c', style: { ...muted, margin: 0, fontSize: '0.82rem' } }, `${w('{n} documents', { n: ordered.length }, '{n} document')}${shelf.folded ? ` · ${w('{n} silent runs folded', { n: shelf.folded }, '{n} silent run folded')}` : ''}`),
+    gaps ? said('p', w('Some source trees could not be read: {list}', { list: gaps })) : null,
+    h('div', { key: 's', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '0.6rem' } },
+      h('details', { style: { flex: '1 1 20rem' } }, h('summary', { style: { cursor: 'pointer', fontSize: '0.85rem', minHeight: tapMin('1.6rem') } }, active ? w('Filter · {n}', { n: active }) : w('Filter')),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.6rem', paddingTop: '0.4rem' } },
+          docSelect(w('Agent'), DOC.f.agent, of('profiles').map(p => [text(p), of('profiles').filter(o => docName(who, o) === docName(who, p)).length > 1 ? `${docName(who, p)} (${text(p)})` : docName(who, p)]), v => filter('agent', v), w('All agents')),
+          docSelect(w('Written by'), DOC.f.producer, of('producers').filter(isObj).map(p => [text(p.key), `${text(p.name) || text(p.id)} (${docName(who, p.profile)})`]), v => filter('producer', v), w('Everyone')),
+          docSelect(w('Show'), DOC.f.state, DOC_STATES.map(s => [s, docStateWord(w, s)]), v => filter('state', v), w('Any state')))),
+      docSelect(w('Sort'), DOC.sort, [['recent', w('Recently edited')], ['name', w('Name (A–Z)')], ['words', w('Longest')]], v => narrow_({ sort: v }), null)),
+    notice ? said('pn', w('The pin was not kept: {why}', { why: notice })) : null,
+    pins.available === false ? said('pu', text(pins.reason) || w('Pins are unavailable.')) : null,
+    shelf.pinned.length ? h('section', { key: 'pi', 'aria-label': w('Pinned documents'), style: flex('0.5rem') }, h('h2', { style: sectionLabel }, w('Pinned · {n}', { n: shelf.pinned.length })), grid(shelf.pinned, w('Pinned documents'))) : null,
+    h('section', { key: 'al', 'aria-label': w('Documents'), style: flex('0.5rem') },
+      h('h2', { style: sectionLabel }, w('All docs · {n}', { n: shelf.cards.length })),
+      !data ? (q.isError ? null : agText(w('Reading the document trees'), 'r'))
+        : shelf.cards.length ? grid(shelf.cards.slice(0, DOC.show), w('Documents'))
+          : q.isError || shelf.pinned.length || shelf.folded ? null : h('p', { style: muted }, need || chosen ? w('No document matches this filter.') : w('No documents yet.')),
+      shelf.cards.length > DOC.show ? btn(w('Show more ({n} more documents)', { n: shelf.cards.length - DOC.show }, 'Show more ({n} more document)'), () => set({ show: DOC.show + DOC_WINDOW }), 'm', { ...button, alignSelf: 'flex-start' }) : null),
+    shelf.silent.length ? h('section', { key: 'si', 'aria-label': w('Silent runs · {n}', { n: shelf.folded }), style: flex('0.4rem') }, h('h2', { style: sectionLabel }, w('Silent runs · {n}', { n: shelf.folded })), shelf.silent.map(g => h(DocSilent, { key: g.key, w, group: g, who, onOpen: open }))) : null,
+    foot ? h('details', { key: 'ft' }, h('summary', { style: { ...muted, cursor: 'pointer', fontSize: '0.8rem' } }, w('About this shelf')), h('p', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.8rem' } }, foot)) : null
+  ], true, btn(w('Refresh'), reread, 'rf', button))
+}
+Object.assign(STRINGS.en, { docsTitle: 'Docs' })
+Object.assign(STRINGS.nl, { docsTitle: 'Documenten' })
+Object.assign(STRINGS.fr, { docsTitle: 'Documents' })
+// <<< docs-shelf
 export default {
   id: ID,
   name: `Mission Control${SUFFIX}`,
@@ -8706,6 +9922,12 @@ export default {
 
       attempt(() => ctx.register({ id: 'agent-control-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: CONTROL_PATH }, render: () => h(ControlPage, null) }))
 
+      attempt(() => ctx.register({ id: 'staff-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: STAFF_PATH }, render: () => h(StaffPage, null) }))
+
+      attempt(() => ctx.register({ id: 'hire-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: HIRE_PATH }, render: () => h(HirePage, null) }))
+
+      attempt(() => ctx.register({ id: 'docs-page', area: ROUTES_AREA, title: STRINGS[browserLang()].docsTitle + SUFFIX, data: { path: DOCS_PATH }, render: () => h(DocsPage, null) }))
+
       attempt(() => ctx.register({ id: 'squad-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: SQUAD_PATH }, render: () => h(SquadPage, null) }))
 
       if (STATUSBAR_AREAS && STATUSBAR_AREAS.right) {
@@ -8717,6 +9939,7 @@ export default {
     let drop = null
     let dropSquad = null
     let dropProjects = null
+    let dropDocs = null
     let dropHome = null
     let dropTheme = null
     let style = null
@@ -8748,7 +9971,7 @@ export default {
     const root = typeof document === 'object' && document ? document.documentElement : null
     const place = () => {
       if (SIDEBAR_NAV_PREFS_AREA && root && root.dataset && root.dataset.shell === 'portal') {
-        if (!dropOrder) dropOrder = attempt(() => ctx.register({ id: 'order', area: SIDEBAR_NAV_PREFS_AREA, order: 1000, data: { order: [...HOME_FIRST, `${ID}:nav`, `${ID}:projects-nav`, `${ID}:squad-nav`] } }))
+        if (!dropOrder) dropOrder = attempt(() => ctx.register({ id: 'order', area: SIDEBAR_NAV_PREFS_AREA, order: 1000, data: { order: [...HOME_FIRST, `${ID}:nav`, `${ID}:projects-nav`, `${ID}:docs-nav`, `${ID}:squad-nav`] } }))
       } else if (dropOrder) {
         dropOrder()
         dropOrder = null
@@ -8778,11 +10001,12 @@ export default {
       if (dropSquad) dropSquad()
       if (dropProjects) dropProjects()
       if (dropHome) dropHome()
+      if (dropDocs) dropDocs()
       if (dropTheme) dropTheme()
-      drop = dropSquad = dropProjects = dropHome = dropTheme = null
+      drop = dropSquad = dropProjects = dropHome = dropDocs = dropTheme = null
 
       try {
-        if (style) style.textContent = paperCss({ home: STRINGS[lang].homeTitle + SUFFIX, waiting: STRINGS[lang].title + SUFFIX, squad: STRINGS[lang].squadTitle + SUFFIX, projects: STRINGS[lang].projectsTitle + SUFFIX })
+        if (style) style.textContent = paperCss({ home: STRINGS[lang].homeTitle + SUFFIX, waiting: STRINGS[lang].title + SUFFIX, squad: STRINGS[lang].squadTitle + SUFFIX, projects: STRINGS[lang].projectsTitle + SUFFIX, docs: STRINGS[lang].docsTitle + SUFFIX })
       } catch (err) {
         // the look is optional
       }
@@ -8799,6 +10023,7 @@ export default {
         drop = attempt(() => ctx.register({ id: 'nav', area: SIDEBAR_NAV_AREA, data: { path: PATH, label: STRINGS[lang].title + SUFFIX, codicon: 'bell' } }))
         dropHome = attempt(() => ctx.register({ id: 'home-nav', area: SIDEBAR_NAV_AREA, data: { path: HOME_PATH, label: STRINGS[lang].homeTitle + SUFFIX, codicon: 'home' } }))
         dropProjects = attempt(() => ctx.register({ id: 'projects-nav', area: SIDEBAR_NAV_AREA, data: { path: PROJECTS_PATH, label: STRINGS[lang].projectsTitle + SUFFIX, codicon: 'folder' } }))
+        dropDocs = attempt(() => ctx.register({ id: 'docs-nav', area: SIDEBAR_NAV_AREA, data: { path: DOCS_PATH, label: STRINGS[lang].docsTitle + SUFFIX, codicon: 'book' } }))
         dropSquad = attempt(() => ctx.register({ id: 'squad-nav', area: SIDEBAR_NAV_AREA, data: { path: SQUAD_PATH, label: STRINGS[lang].squadTitle + SUFFIX, codicon: 'organization' } }))
       }
     }

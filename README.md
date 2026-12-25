@@ -29,7 +29,7 @@ Approvals, access requests, actions and proposals are not done here, and neither
 
 ## What it sends where
 
-It talks only to your own Mission Control console on your Hermes host, through the app's connection: it reads (GET requests) and, for the changes described above, sends the console's ordinary write requests, one per button press and never on a timer. It contacts no other server.
+It talks only to your own Mission Control console on your Hermes host, through the app's connection: it reads (GET requests) and, for the changes described above, sends the console's ordinary write requests, one per button press and never on a timer. It contacts no other server. The console takes those writes from the desktop app since console version 1.21.0, over an https connection or to a console on the same computer; over plain http to another computer, or with an older console, the app can read but not save.
 
 ## Updates
 
