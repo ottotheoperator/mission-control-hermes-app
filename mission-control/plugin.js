@@ -1,4 +1,4 @@
-// page-version: 1.20.0 (raise with every change, or the app offers no update)
+// page-version: 1.20.1 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with narrow exceptions. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -24,7 +24,7 @@ import { createElement as h, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.20.0' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.20.1' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -4256,10 +4256,10 @@ function OfficeSection({ d, t, stale, me }) {
     !d.roomsRead ? h('p', { style: warn }, t.officeRooms) : null,
     stale ? h('p', { role: 'status', style: warn }, t.stale) : null,
     h(OfficeCanvas, { d, t, onOpen: open }),
+    h('p', { style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.officeCredit, asLink('Habblaud', 'https://github.com/marmottajr/habblaud', 'Habblaud', { textDecoration: 'underline' }), t.officeCredit2),
     said.say && !d.url ? h('p', { role: 'status', style: warn }, t.officeNoAddr) : null,
     h(SquadChart, { d, t, me, say, open }),
-    d.more ? h('p', { style: muted }, t.more(d.more)) : null,
-    h('p', { style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.officeCredit, asLink('Habblaud', 'https://github.com/marmottajr/habblaud', 'Habblaud', { textDecoration: 'underline' }), t.officeCredit2))
+    d.more ? h('p', { style: muted }, t.more(d.more)) : null)
 }
 // <<< pixel-office
 
