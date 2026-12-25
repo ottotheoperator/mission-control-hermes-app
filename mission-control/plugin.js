@@ -1,4 +1,4 @@
-// page-version: 1.19.0 (raise with every change, or the app offers no update)
+// page-version: 1.20.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with narrow exceptions. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -12,7 +12,7 @@
 // Each of those is one ordinary console route with the owner's sign-in, sent once after one click (the block marked "board-actions" holds them, and the allowed
 // list). What the console gates behind the passkey is never tried here: it is "Open in the console".
 // "Your squad" (M599) opens with an agents overview: it draws the console's pixel office (a room per project, a character per agent) on a canvas with Habblaud's engine, embedded in the generated
-// "habblaud-engine" block at the end of this file (scripts/build_app_office.py), and one card per agent under it (GET /roster, /kanban/boards); GET only.
+// "habblaud-engine" block at the end of this file (scripts/build_app_office.py), and the console's who-reports-to-whom tree of agent cards under it (GET /roster, /kanban/boards); GET only.
 // Data: the console's own GET routes through ctx.rest. Server and agent text (a briefing too) is only ever a React child; no innerHTML, no eval, no
 // fetch, no import beyond the two the loader allows. "Discuss with" starts a chat draft in the app and never sends it.
 
@@ -24,7 +24,7 @@ import { createElement as h, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.19.0' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.20.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -113,7 +113,6 @@ const STRINGS = {
     sNone: 'No run open',
     sUnknown: 'Status unknown',
     sStopped: 'Gateway stopped',
-    sLead: 'Lead',
     sNotConfirmed: w => `${w} (not confirmed)`,
     squadLatest: (room, when) => `Newest messages in ${[room, when].filter(Boolean).join(', ')}`,
     squadNoRooms: 'There is no group chat yet.',
@@ -137,7 +136,6 @@ const STRINGS = {
     officeRole: 'Agent',
     officeWaiting: n => (n === 1 ? '1 agent is waiting on you' : `${n} agents are waiting on you`),
     officeOpen: n => (n === 1 ? '1 open card' : `${n} open cards`),
-    leadsN: n => (n === 1 ? 'Leads 1 agent' : `Leads ${n} agents`),
     officeLast: (what, when) => (when ? `Last: ${what} · ${when}` : `Last: ${what}`),
     officeNoAddr: 'Open Mission Control in your browser to open an agent.',
     officeOpenAgent: who => `Open ${who} in Mission Control`,
@@ -236,8 +234,14 @@ const STRINGS = {
     baDismiss: 'Dismiss',
     baMoveTo: 'Move to',
     baMv: { promote: 'Promote to Todo', ready: 'Mark ready', block: 'Block', review: 'Request review', complete: 'Complete', changes: 'Request changes', resume: 'Unblock', reopen: 'Reopen' },
-    baInConsole: 'in the console',
-    baGated: 'Moves that put a waiting or finished card back to work need your passkey, so they open in Mission Control.',
+    baRe: {
+      ready: n => `Reopen sends “${n}” back into the system, to Ready: its agent may start it again.`,
+      todo: n => `Reopen puts “${n}” back on the board in Todo, because a task it follows is not done yet. Hermes starts it once its parents are done.`,
+      back: plural('Hermes will send 1 finished subtask back to Todo, to run again after it:', 'Hermes will send {n} finished subtasks back to Todo, to run again after it:'),
+      none: 'No subtask under it is sent back.',
+      stopped: 'its worker is stopped',
+      no: r => `It cannot be reopened: ${r}.`
+    },
     baSubAssign: 'Assign...',
     baSubPrio: 'Priority',
     baSubLabels: 'Labels...',
@@ -248,7 +252,6 @@ const STRINGS = {
     baAssignTo: 'Hand it to',
     baAssign: 'Assign',
     baRunningNo: 'A running card changes hands in Mission Control: its run has to be stopped first.',
-    baBlockedNo: 'Handing over a blocked card puts it back to work, which needs your passkey: do it in Mission Control.',
     baPrio: { 0: 'Low', 1: 'Normal', 2: 'High', 3: 'Urgent' },
     baLabelNone: 'No labels yet.',
     baLabelAdd: 'Add labels',
@@ -267,7 +270,6 @@ const STRINGS = {
     baSend: 'Send comment',
     baUnblockWord: 'A comment that starts with UNBLOCK: puts a waiting card back to work. That is answered in Mission Control.',
     baConfirmBlock: n => `Block "${n}"?`,
-    baBlockWarn: 'Getting it out of Blocked again takes your passkey, in Mission Control.',
     baArchive: 'Archive',
     baTrash: 'Delete',
     baConfirmArchive: n => `Archive "${n}"?`,
@@ -309,7 +311,7 @@ const STRINGS = {
       needs: 'This needs your passkey, so it is done in Mission Control. Nothing was changed.',
       refused: 'Mission Control refused this. Nothing was changed.',
       limit: 'Too many changes in a short time. Wait a moment, then try again.',
-      gated: 'Moving this card puts it back to work, which needs your passkey: open it in Mission Control.',
+      board_action_rate_limit: 'Too many card moves without your passkey (at most 10 in 10 minutes and 60 a day). Try again later. Nothing was changed.',
       children: 'It still has open sub-tasks, so Mission Control refuses. Finish or park them there.',
       nomove: 'No single move takes it there: use its Actions menu.',
       labels: 'Mission Control did not take that. Part of the label change may have been made: the board is read again, look before you try again.',
@@ -382,7 +384,6 @@ const STRINGS = {
     sNone: 'Geen uitvoering open',
     sUnknown: 'Status onbekend',
     sStopped: 'Gateway gestopt',
-    sLead: 'Leider',
     sNotConfirmed: w => `${w} (niet bevestigd)`,
     squadLatest: (room, when) => `Nieuwste berichten in ${[room, when].filter(Boolean).join(', ')}`,
     squadNoRooms: 'Er is nog geen groepschat.',
@@ -406,7 +407,6 @@ const STRINGS = {
     officeRole: 'Agent',
     officeWaiting: n => (n === 1 ? '1 agent wacht op jou' : `${n} agents wachten op jou`),
     officeOpen: n => (n === 1 ? '1 open kaart' : `${n} open kaarten`),
-    leadsN: n => (n === 1 ? 'Leidt 1 agent' : `Leidt ${n} agenten`),
     officeLast: (what, when) => (when ? `Laatst: ${what} · ${when}` : `Laatst: ${what}`),
     officeNoAddr: 'Open Mission Control in je browser om een agent te openen.',
     officeOpenAgent: who => `${who} openen in Mission Control`,
@@ -505,8 +505,14 @@ const STRINGS = {
     baDismiss: 'Verbergen',
     baMoveTo: 'Verplaats naar',
     baMv: { promote: 'Naar Te doen', ready: 'Klaarzetten', block: 'Blokkeren', review: 'Review vragen', complete: 'Afronden', changes: 'Wijzigingen vragen', resume: 'Deblokkeren', reopen: 'Heropenen' },
-    baInConsole: 'in de console',
-    baGated: 'Een wachtende of afgeronde kaart weer aan het werk zetten vraagt je passkey, dus dat opent in Mission Control.',
+    baRe: {
+      ready: n => `Heropenen stuurt “${n}” terug het systeem in, naar Gereed: de agent kan het opnieuw oppakken.`,
+      todo: n => `Heropenen zet “${n}” terug op het bord in Te doen, omdat een taak waar ze op volgt nog niet afgerond is. Hermes start haar zodra haar bovenliggende taken afgerond zijn.`,
+      back: plural('Hermes stuurt 1 afgeronde subtaak terug naar Te doen, om opnieuw te draaien na deze:', 'Hermes stuurt {n} afgeronde subtaken terug naar Te doen, om opnieuw te draaien na deze:'),
+      none: 'Geen subtaak eronder wordt teruggestuurd.',
+      stopped: 'de worker is gestopt',
+      no: r => `Ze kan niet worden heropend: ${r}.`
+    },
     baSubAssign: 'Toewijzen...',
     baSubPrio: 'Prioriteit',
     baSubLabels: 'Labels...',
@@ -517,7 +523,6 @@ const STRINGS = {
     baAssignTo: 'Geef door aan',
     baAssign: 'Toewijzen',
     baRunningNo: 'Een lopende kaart wisselt van eigenaar in Mission Control: eerst moet de run gestopt worden.',
-    baBlockedNo: 'Een geblokkeerde kaart doorgeven zet hem weer aan het werk, en dat vraagt je passkey: doe het in Mission Control.',
     baPrio: { 0: 'Laag', 1: 'Normaal', 2: 'Hoog', 3: 'Dringend' },
     baLabelNone: 'Nog geen labels.',
     baLabelAdd: 'Labels toevoegen',
@@ -536,7 +541,6 @@ const STRINGS = {
     baSend: 'Reactie versturen',
     baUnblockWord: 'Een reactie die met UNBLOCK: begint zet een wachtende kaart weer aan het werk. Dat beantwoord je in Mission Control.',
     baConfirmBlock: n => `"${n}" blokkeren?`,
-    baBlockWarn: 'Om hem weer te deblokkeren is je passkey nodig, in Mission Control.',
     baArchive: 'Archiveren',
     baTrash: 'Verwijderen',
     baConfirmArchive: n => `"${n}" archiveren?`,
@@ -578,7 +582,7 @@ const STRINGS = {
       needs: 'Hiervoor is je passkey nodig, dus dit doe je in Mission Control. Er is niets gewijzigd.',
       refused: 'Mission Control weigerde dit. Er is niets gewijzigd.',
       limit: 'Te veel wijzigingen in korte tijd. Wacht even en probeer het dan opnieuw.',
-      gated: 'Deze kaart verplaatsen zet hem weer aan het werk, en dat vraagt je passkey: open hem in Mission Control.',
+      board_action_rate_limit: 'Te veel kaartverplaatsingen zonder je passkey (hoogstens 10 in 10 minuten en 60 per dag). Probeer later opnieuw. Er is niets gewijzigd.',
       children: 'Er zijn nog open subtaken, dus Mission Control weigert. Rond ze daar af of zet ze in de wacht.',
       nomove: 'Geen enkele verplaatsing brengt hem daar: gebruik het menu Acties.',
       labels: 'Mission Control nam dat niet aan. Een deel van de labelwijziging kan wel zijn doorgevoerd: het bord wordt opnieuw gelezen, kijk eerst voor je het opnieuw probeert.',
@@ -651,7 +655,6 @@ const STRINGS = {
     sNone: 'Aucune exécution ouverte',
     sUnknown: 'État inconnu',
     sStopped: 'Passerelle arrêtée',
-    sLead: 'Responsable',
     sNotConfirmed: w => `${w} (non confirmé)`,
     squadLatest: (room, when) => `Derniers messages dans ${[room, when].filter(Boolean).join(', ')}`,
     squadNoRooms: "Il n’y a pas encore de discussion de groupe.",
@@ -675,7 +678,6 @@ const STRINGS = {
     officeRole: 'Agent',
     officeWaiting: n => (n === 1 ? '1 agent attend votre réponse' : `${n} agents attendent votre réponse`),
     officeOpen: n => (n === 1 ? '1 carte ouverte' : `${n} cartes ouvertes`),
-    leadsN: n => (n === 1 ? 'Dirige 1 agent' : `Dirige ${n} agents`),
     officeLast: (what, when) => (when ? `Dernier : ${what} · ${when}` : `Dernier : ${what}`),
     officeNoAddr: 'Ouvrez Mission Control dans votre navigateur pour ouvrir un agent.',
     officeOpenAgent: who => `Ouvrir ${who} dans Mission Control`,
@@ -774,8 +776,14 @@ const STRINGS = {
     baDismiss: 'Masquer',
     baMoveTo: 'Déplacer vers',
     baMv: { promote: 'Passer à faire', ready: 'Marquer prête', block: 'Bloquer', review: 'Demander une revue', complete: 'Terminer', changes: 'Demander des changements', resume: 'Débloquer', reopen: 'Rouvrir' },
-    baInConsole: 'dans la console',
-    baGated: "Remettre au travail une carte en attente ou terminée demande votre passkey : cela s’ouvre dans Mission Control.",
+    baRe: {
+      ready: n => `Rouvrir renvoie « ${n} » dans le système, à Prêt : son agent peut la reprendre.`,
+      todo: n => `Rouvrir remet « ${n} » sur le tableau dans À faire, car une tâche dont elle dépend n’est pas encore terminée. Hermes la démarre une fois ses parents terminés.`,
+      back: plural('Hermes renverra 1 sous-tâche terminée à À faire, pour qu’elle s’exécute de nouveau après celle-ci :', 'Hermes renverra {n} sous-tâches terminées à À faire, pour qu’elles s’exécutent de nouveau après celle-ci :'),
+      none: 'Aucune sous-tâche en dessous n’est renvoyée.',
+      stopped: 'son worker est arrêté',
+      no: r => `Elle ne peut pas être rouverte : ${r}.`
+    },
     baSubAssign: 'Assigner...',
     baSubPrio: 'Priorité',
     baSubLabels: 'Étiquettes...',
@@ -786,7 +794,6 @@ const STRINGS = {
     baAssignTo: 'Confier à',
     baAssign: 'Assigner',
     baRunningNo: "Une carte en cours change de mains dans Mission Control : son exécution doit d’abord être arrêtée.",
-    baBlockedNo: "Confier une carte bloquée la remet au travail, ce qui demande votre passkey : faites-le dans Mission Control.",
     baPrio: { 0: 'Basse', 1: 'Normale', 2: 'Élevée', 3: 'Urgente' },
     baLabelNone: 'Pas encore d’étiquettes.',
     baLabelAdd: 'Ajouter des étiquettes',
@@ -805,7 +812,6 @@ const STRINGS = {
     baSend: 'Envoyer le commentaire',
     baUnblockWord: "Un commentaire qui commence par UNBLOCK: remet une carte en attente au travail. Cela se règle dans Mission Control.",
     baConfirmBlock: n => `Bloquer « ${n} » ?`,
-    baBlockWarn: 'Pour la débloquer, il faudra votre passkey, dans Mission Control.',
     baArchive: 'Archiver',
     baTrash: 'Supprimer',
     baConfirmArchive: n => `Archiver « ${n} » ?`,
@@ -847,7 +853,7 @@ const STRINGS = {
       needs: "Cela demande votre passkey : cela se fait dans Mission Control. Rien n’a été modifié.",
       refused: 'Mission Control a refusé. Rien n’a été modifié.',
       limit: 'Trop de modifications en peu de temps. Attendez un instant, puis réessayez.',
-      gated: "Déplacer cette carte la remet au travail, ce qui demande votre passkey : ouvrez-la dans Mission Control.",
+      board_action_rate_limit: 'Trop de déplacements de cartes sans votre passkey (10 en 10 minutes et 60 par jour au plus). Réessayez plus tard. Rien n’a été modifié.',
       children: 'Elle a encore des sous-tâches ouvertes : Mission Control refuse. Terminez-les ou mettez-les en attente là-bas.',
       nomove: "Aucun déplacement ne l’amène là : utilisez son menu Actions.",
       labels: "Mission Control n’a pas accepté. Une partie du changement d’étiquettes a peut-être été faite : le tableau est relu, regardez avant de réessayer.",
@@ -869,6 +875,57 @@ const langOf = code => {
 // key the plural English; the one row the console has no text for is the last). tests/test_m579_app_design_parity.py checks every row against the catalogs.
 const X = {
   nl: {
+    'Cancel': 'Annuleren',
+    'Turn off': 'Uitzetten',
+    'Turn on': 'Aanzetten',
+    '{name} is on for {who} now. Hermes offers it from {who}\'s next conversation.': '{name} staat nu aan voor {who}. Hermes biedt het aan vanaf het volgende gesprek van {who}.',
+    '{name} is off for {who} now. A conversation already running keeps it; the next one does not.': '{name} staat nu uit voor {who}. Een gesprek dat al loopt houdt het; het volgende niet.',
+    'Hermes kept {name} on for {who}: its list still shows it on after the change.': 'Hermes hield {name} aan voor {who}: de lijst toont het na de wijziging nog steeds als aan.',
+    'Hermes kept {name} off for {who}: its list still shows it off after the change.': 'Hermes hield {name} uit voor {who}: de lijst toont het na de wijziging nog steeds als uit.',
+    'The change was sent, but Hermes\' list could not be read back: {reason}': 'De wijziging is verstuurd, maar de lijst van Hermes kon niet opnieuw worden gelezen: {reason}',
+    'no reason reported': 'geen reden gemeld',
+    'Turn off {name} for {who}': '{name} uitzetten voor {who}',
+    'Turn on {name} for {who}': '{name} aanzetten voor {who}',
+    'Turn off {name} for {who}? Hermes stops offering it to {who} from the next conversation; one already running keeps it. You can turn it on again here.': '{name} uitzetten voor {who}? Hermes biedt het {who} niet meer aan vanaf het volgende gesprek; een gesprek dat al loopt houdt het. Je kunt het hier weer aanzetten.',
+    'Turn on {name} for {who}? Hermes offers it to {who} from the next conversation.': '{name} aanzetten voor {who}? Hermes biedt het aan {who} aan vanaf het volgende gesprek.',
+    'Saved.': 'Opgeslagen.',
+    'A different text was stored than was sent; this is what is stored now.': 'Er is een andere tekst opgeslagen dan verstuurd; dit is wat nu is opgeslagen.',
+    'A description was written and saved.': 'Er is een beschrijving geschreven en opgeslagen.',
+    'No description was written: {why}. The description is as it was.': 'Er is geen beschrijving geschreven: {why}. De beschrijving is zoals ze was.',
+    'no reason given': 'geen reden opgegeven',
+    'Replace {who}\'s {what} ({now} characters now, {after} after)? It applies from {who}\'s next conversation.': '{what} van {who} vervangen ({now} tekens nu, {after} erna)? Het geldt vanaf het volgende gesprek van {who}.',
+    'Save': 'Opslaan',
+    'Undo changes': 'Wijzigingen ongedaan maken',
+    'Write one for me': 'Schrijf er een voor mij',
+    'Writing a description; this takes about a minute.': 'Er wordt een beschrijving geschreven; dit duurt ongeveer een minuut.',
+    '{who}\'s stored model is {model}.': 'Het opgeslagen model van {who} is {model}.',
+    'Now: {model} ({provider})': 'Nu: {model} ({provider})',
+    'Now: the default': 'Nu: de standaard',
+    'Choose a model': 'Kies een model',
+    '{name} (not signed in)': '{name} (niet aangemeld)',
+    'The model list could not be read.': 'De lijst met modellen kon niet worden gelezen.',
+    'Change {who}\'s model from {from} to {to}? It applies from the next conversation.': 'Het model van {who} wijzigen van {from} naar {to}? Het geldt vanaf het volgende gesprek.',
+    'the default': 'de standaard',
+    'The soul could not be read: {why}': 'De soul kon niet worden gelezen: {why}',
+    'Staged for your approval. Review it in My Tickets; {file} is not changed until you approve it. {effect}': 'Klaargezet voor je goedkeuring. Bekijk het in Mijn tickets; {file} verandert pas als je het goedkeurt. {effect}',
+    'A change to {who}\'s soul is staged for your approval and shown as a diff. It applies from {who}\'s next conversation.': 'Een wijziging aan de soul van {who} wordt klaargezet voor je goedkeuring en getoond als verschil. Ze geldt vanaf het volgende gesprek van {who}.',
+    'Edit soul': 'Soul bewerken',
+    'Soul': 'Soul',
+    '{n} characters': '{n} teken || {n} tekens',
+    'Show changes': 'Wijzigingen tonen',
+    'Stage for approval': 'Klaarzetten voor goedkeuring',
+    'Close': 'Sluiten',
+    '{who}\'s profile could not be read: {error}': 'Het profiel van {who} kon niet worden gelezen: {error}',
+    'Reading {who}\'s profile': 'Het profiel van {who} wordt gelezen',
+    'Description and model': 'Beschrijving en model',
+    '{who}\'s description and model could not be read: {error}': 'De beschrijving en het model van {who} konden niet worden gelezen: {error}',
+    '{who} has no MCP servers.': '{who} heeft geen MCP-servers.',
+    'Turn off {server}': '{server} uitzetten',
+    'Turn on {server}': '{server} aanzetten',
+    'Turn off {server} for {who}? It applies from the next conversation; its settings are kept.': '{server} uitzetten voor {who}? Het geldt vanaf het volgende gesprek; de instellingen blijven bewaard.',
+    'Turn on {server} for {who}? It applies from the next conversation; its settings are kept.': '{server} aanzetten voor {who}? Het geldt vanaf het volgende gesprek; de instellingen blijven bewaard.',
+    'The skills could not be read: {why}': 'De vaardigheden konden niet worden gelezen: {why}',
+    'The MCP servers could not be read: {why}': 'De MCP-servers konden niet worden gelezen: {why}',
     'Aging': 'Lang wachtend',
     'And {n} missions are stuck: nothing has moved them for days.': 'En {n} missie zit vast: er is al dagen niets mee gebeurd. || En {n} missies zitten vast: er is al dagen niets mee gebeurd.',
     'Another mission\'s workspace': 'Werkruimte van een andere missie',
@@ -1114,10 +1171,407 @@ const X = {
     'Not reported by Hermes': 'Niet gemeld door Hermes',
     'Open agent view': 'Agentweergave openen',
     'Open recent session': 'Recente sessie openen',
-    'Reports to': 'Rapporteert aan',
-    '{model} via {provider}': '{model} via {provider}'
+    '{model} via {provider}': '{model} via {provider}',
+    'recorded after now': 'na nu vastgelegd',
+    'less than a minute ago': 'minder dan een minuut geleden',
+    '{n}m ago': '{n} min geleden',
+    '{n}h ago': '{n} uur geleden',
+    '{n} days ago': '{n} dag geleden || {n} dagen geleden',
+    'Status timeline': 'Statustijdlijn',
+    'Reading': 'Lezen',
+    'No task event is recorded for {name}.': 'Voor {name} is geen taakgebeurtenis vastgelegd.',
+    'Mission {id}': 'Missie {id}',
+    'Mission: {title}': 'Missie: {title}',
+    'Recent missions': 'Recente missies',
+    'The board could not be read: {error}. Nothing is claimed here about this profile\'s missions.': 'Het bord kon niet worden gelezen: {error}. Hier wordt niets beweerd over de missies van dit profiel.',
+    'No recent missions.': 'Geen recente missies.',
+    'Untitled mission': 'Missie zonder titel',
+    'Filed {when}': 'Aangemaakt {when}',
+    'Skills': 'Vaardigheden',
+    'View all': 'Alles bekijken',
+    'Made by an agent': 'Gemaakt door een agent',
+    'From the hub': 'Van de hub',
+    'Bundled with Hermes': 'Meegeleverd met Hermes',
+    'Origin not reported': 'Herkomst niet gemeld',
+    'Use not reported': 'Gebruik niet gemeld',
+    'No recorded use': 'Geen vastgelegd gebruik',
+    '{n} recorded uses, reads or edits': '{n} vastgelegd gebruik, gelezen of bewerkt || {n} vastgelegde gebruiken, keer gelezen of bewerkt',
+    'Hermes lists no skill for this profile.': 'Hermes vermeldt geen vaardigheid voor dit profiel.',
+    'Skills this profile can load': 'Vaardigheden die dit profiel kan laden',
+    'unnamed skill': 'naamloze vaardigheid',
+    'off': 'uit',
+    'Hide the list': 'Lijst verbergen',
+    'Turn skills on or off': 'Vaardigheden aan- of uitzetten',
+    'Every skill Hermes lists for this profile': 'Elke vaardigheid die Hermes voor dit profiel vermeldt',
+    'On': 'Aan',
+    'Off': 'Uit',
+    'State not reported': 'Status niet gemeld',
+    'Activity': 'Activiteit',
+    'Nothing {name} did through this console yet.': '{name} heeft nog niets gedaan via deze console.',
+    'Attention': 'Aandacht',
+    'Attention could not be determined: {reason}': 'Aandacht kon niet worden bepaald: {reason}',
+    'This is not an all-clear. An ask waiting on you for this profile may be behind whatever could not be read.': 'Dit is geen entwarnung. Een vraag die op jou wacht voor dit profiel kan schuilgaan achter wat niet gelezen kon worden.',
+    'the needs-you lane could not be read: {error}': 'de rij met vragen die op jou wachten kon niet worden gelezen: {error}',
+    'the lane answered but could not read every source it draws on: {sources}': 'de rij antwoordde maar kon niet elke bron lezen waaruit ze put: {sources}',
+    'the lane answered without the items this block is drawn from': 'de rij antwoordde zonder de items waarop dit blok is gebaseerd',
+    '{n} missions of {name}\'s have made no progress and are on My Tickets as stuck. That is not an ask.': '{n} missie van {name} is niet opgeschoten en staat als vastgelopen bij Mijn tickets. Dat is geen vraag. || {n} missies van {name} zijn niet opgeschoten en staan als vastgelopen bij Mijn tickets. Dat is geen vraag.',
+    'All caught up': 'Helemaal bij',
+    'The needs-you lane was read and holds {n} asks in total, none of them {name}\'s.': 'De rij met vragen die op jou wachten is gelezen en bevat in totaal {n} vraag, geen daarvan van {name}. || De rij met vragen die op jou wachten is gelezen en bevat in totaal {n} vragen, geen daarvan van {name}.',
+    '{n} of this profile\'s asks are waiting on a person.': '{n} van de vragen van dit profiel wacht op een persoon. || {n} van de vragen van dit profiel wachten op een persoon.',
+    'Open the ticket {title}': 'Ticket {title} openen',
+    'Computer': 'Computer',
+    '{name} is using it.': '{name} gebruikt het.',
+    'cadence not reported': 'ritme niet gemeld',
+    'today at {time}': 'vandaag om {time}',
+    'tomorrow at {time}': 'morgen om {time}',
+    '{date} at {time}': '{date} om {time}',
+    'The schedule could not be read for {name}: {error}': 'Het schema kon niet worden gelezen voor {name}: {error}',
+    'Next: {job} · {when}': 'Volgende: {job} · {when}',
+    'No scheduled run is recorded for {name} yet.': 'Voor {name} is nog geen geplande uitvoering vastgelegd.',
+    'Working on now': 'Nu mee bezig',
+    'The board could not be read: {error}. Nothing is claimed here about what this profile is running.': 'Het bord kon niet worden gelezen: {error}. Hier wordt niets beweerd over wat dit profiel uitvoert.',
+    'Priority {priority} · {id}': 'Prioriteit {priority} · {id}',
+    'Nothing is running for {name} right now.': 'Er loopt nu niets voor {name}.',
+    'unavailable': 'niet beschikbaar',
+    'No rate': 'Geen percentage',
+    'The record': 'De staat van dienst',
+    'Completed': 'Voltooid',
+    'Escalations': 'Escalaties',
+    'Drafts': 'Concepten',
+    'Success': 'Succes',
+    'Gateway unknown': 'Gateway onbekend',
+    'WORKING': 'AAN HET WERK',
+    'IDLE': 'INACTIEF',
+    'Lead': 'Leider',
+    'No role is recorded for this profile': 'Voor dit profiel is geen rol vastgelegd',
+    'What the system enforces for {name} →': 'Wat het systeem afdwingt voor {name} →',
+    'Manage {name}': '{name} beheren',
+    'Hire a team mate': 'Een teamgenoot aannemen',
+    'Manage your staff': 'Je team beheren',
+    'resumed work on': 'hervatte het werk aan',
+    'without Face ID': 'zonder Face ID',
+    'Manage {name}\'s profile': 'Profiel van {name} beheren',
+    'Gateway and dispatch details': 'Details over gateway en verzending',
+    'Evidence: {details}': 'Bewijs: {details}',
+    'No gateway evidence was reported.': 'Er is geen bewijs van de gateway gemeld.',
+    'Sources disagree': 'Bronnen spreken elkaar tegen',
+    'Dispatch paused': 'Verzending gepauzeerd',
+    '{n} Mission Control requests are held for this profile.': '{n} Mission Control-verzoek wordt voor dit profiel vastgehouden. || {n} Mission Control-verzoeken worden voor dit profiel vastgehouden.',
+    '{name}\'s computer': 'De computer van {name}',
+    'Not read: {reason}.': 'Niet gelezen: {reason}.',
+    'Not read.': 'Niet gelezen.',
+    'Cannot be undone': 'Kan niet ongedaan worden gemaakt',
+    'Writes outside Hermes': 'Schrijft buiten Hermes',
+    'Changes Hermes itself': 'Wijzigt Hermes zelf',
+    'Enforced by the system': 'Afgedwongen door het systeem',
+    'The agent cannot do otherwise.': 'De agent kan niet anders.',
+    'Toolsets': 'Toolsets',
+    'None.': 'Geen.',
+    'None is set.': 'Niets ingesteld.',
+    'Turned off: {names}': 'Uitgeschakeld: {names}',
+    'MCP servers': 'MCP-servers',
+    'on': 'aan',
+    'allowed tools: {names}': 'toegestane tools: {names}',
+    'none': 'geen',
+    'blocked tools: {names}': 'geblokkeerde tools: {names}',
+    'Hermes approvals': 'Goedkeuringen van Hermes',
+    'Mode: {mode}.': 'Modus: {mode}.',
+    'not set': 'niet ingesteld',
+    '{n} commands on the allow-list.': '{n} commando op de toegestane lijst. || {n} commando’s op de toegestane lijst.',
+    'No allow-list is set.': 'Er is geen toegestane lijst ingesteld.',
+    'Not set.': 'Niet ingesteld.',
+    'Locked skills': 'Vergrendelde vaardigheden',
+    'Waits for your approval': 'Wacht op jouw goedkeuring',
+    'yes': 'ja',
+    'no': 'nee',
+    'Always behind it: {kinds}.': 'Altijd erachter: {kinds}.',
+    'Nothing is always behind it.': 'Er zit niets altijd achter.',
+    'Rules in text': 'Regels in tekst',
+    'The agent is told. Nothing stops it doing otherwise.': 'De agent krijgt het te horen. Niets houdt hem tegen om anders te doen.',
+    'Locked skills\' rules': 'Regels van vergrendelde vaardigheden',
+    'Craft skills': 'Vakvaardigheden',
+    'Hermes\' dispatcher will not start it (it says: {said})': 'De dispatcher van Hermes start het niet (hij zegt: {said})',
+    'Hermes\' dispatcher will not start it': 'De dispatcher van Hermes start het niet',
+    'an untyped event': 'een gebeurtenis zonder type',
+    '· run {id}': '· uitvoering {id}',
+    'turned on Face ID for consequential approvals': 'zette Face ID aan voor ingrijpende goedkeuringen',
+    'turned off Face ID for consequential approvals': 'zette Face ID uit voor ingrijpende goedkeuringen',
+    'The Face ID link was sent to you by DM': 'De Face ID-link is je per DM gestuurd',
+    'The Face ID link could not be sent to you by DM': 'De Face ID-link kon je niet per DM worden gestuurd',
+    'refused a Face ID check': 'weigerde een Face ID-controle',
+    'proposed a support reply that was not staged: {reason}': 'stelde een supportantwoord voor dat niet klaarstond: {reason}',
+    'proposed a support reply that was not staged': 'stelde een supportantwoord voor dat niet klaarstond',
+    'turned on': 'zette aan',
+    'turned off': 'zette uit',
+    'tried to switch': 'probeerde om te schakelen',
+    'the skill “{skill}”': 'de vaardigheid “{skill}”',
+    'a skill': 'een vaardigheid',
+    'resumed requests to': 'hervatte verzoeken aan',
+    'the squad': 'het team',
+    'tried to change the reply voice of {name}': 'probeerde de antwoordstem van {name} te wijzigen',
+    'changed the reply voice of {name}': 'wijzigde de antwoordstem van {name}',
+    'tried to change the spending settings of {name}': 'probeerde de uitgaveninstellingen van {name} te wijzigen',
+    'tried to change the safety settings of {name}': 'probeerde de veiligheidsinstellingen van {name} te wijzigen',
+    'changed the spending settings of {name}': 'wijzigde de uitgaveninstellingen van {name}',
+    'changed the safety settings of {name}': 'wijzigde de veiligheidsinstellingen van {name}',
+    '(only the owner sees the values)': '(alleen de eigenaar ziet de waarden)',
+    'tried to label': 'probeerde [thing] een label te geven',
+    'tried to take a label off': 'probeerde een label weg te halen van',
+    'changed {n} missions at once': 'wijzigde {n} missie tegelijk || wijzigde {n} missies tegelijk',
+    'could not move': 'kon [thing] niet verplaatsen',
+    'could not hand over': 'kon [thing] niet overdragen',
+    'tried to move': 'probeerde [thing] te verplaatsen',
+    'tried to hand over': 'probeerde [thing] over te dragen',
+    '{noun} no longer on its board': '{noun} die niet meer op het bord staat',
+    'from a board that has since been deleted': 'van een bord dat inmiddels is verwijderd',
+    'acted on a request for {what}': 'handelde een verzoek voor {what} af',
+    'filed a {kind} task': 'diende een taak van het type {kind} in',
+    'did something the record does not name': 'deed iets wat het logboek niet noemt',
+    'You': 'Jij',
+    '{n} records on the timeline carry no usable instant and are not placed on it at all.': '{n} record op de tijdlijn heeft geen bruikbaar tijdstip en wordt er helemaal niet op geplaatst. || {n} records op de tijdlijn hebben geen bruikbaar tijdstip en worden er helemaal niet op geplaatst.',
+    'The events on the trail name {actors} as their actor and act on nothing of this profile\'s, so nothing is claimed about them here.': 'De gebeurtenissen op het spoor noemen {actors} als actor en gaan over niets van dit profiel, dus hier wordt er niets over beweerd.',
+    '{name} works directly on the computer that runs Hermes, so there is no screen of its own to watch here. An agent whose terminal runs in Docker has one.': '{name} werkt rechtstreeks op de computer waarop Hermes draait, dus er is hier geen eigen scherm om te volgen. Een agent waarvan de terminal in Docker draait, heeft er wel een.',
+    '{name}\'s screen is not running.': 'Het scherm van {name} draait niet.',
+    'A person has control; {name} waits.': 'Een persoon heeft de controle; {name} wacht.',
+    'Reading the screen…': 'Het scherm wordt gelezen…',
+    'You have the keyboard, so no snapshot is taken.': 'Jij hebt het toetsenbord, dus er wordt geen momentopname gemaakt.',
+    'No snapshot yet.': 'Nog geen momentopname.',
+    '{n} jobs are on record for this profile, none with a fire time still to come.': '{n} taak is vastgelegd voor dit profiel, geen met een starttijd die nog komt. || {n} taken zijn vastgelegd voor dit profiel, geen met een starttijd die nog komt.',
+    'This profile\'s tasks that the board files as done': 'De taken van dit profiel die het bord als afgerond indeelt',
+    'This profile\'s tasks the board files as running or ready, not parked and not held by Hermes': 'De taken van dit profiel die het bord als actief of gereed indeelt, niet geparkeerd en niet vastgehouden door Hermes',
+    'This profile\'s blocked asks: work that is stopped on a person': 'De geblokkeerde vragen van dit profiel: werk dat stilstaat op een persoon',
+    'This profile\'s staged proposals the approval store still counts as pending': 'De klaargezette voorstellen van dit profiel die de goedkeuringsopslag nog als in behandeling telt',
+    '{ok} of {finished} finished runs recorded an ok outcome ({ok} ok, {failed} failed).': '{ok} van {finished} afgeronde uitvoeringen had de uitkomst ok ({ok} ok, {failed} mislukt).',
+    'Hermes will not start it while a comment from the last 24 hours links a pull request': 'Hermes start het niet zolang een reactie van de laatste 24 uur naar een pull request verwijst',
+    'Hermes will not start it again within an hour of its last finished run': 'Hermes start het niet opnieuw binnen een uur na de laatste afgeronde uitvoering',
+    'Hermes will not start it until the wait after its last run hit a rate limit is over': 'Hermes start het niet voordat de wachttijd na de laatste uitvoering die een limiet raakte voorbij is',
+    'Hermes will not start it until the wait after this machine refused to start its last worker is over': 'Hermes start het niet voordat de wachttijd nadat deze machine weigerde de laatste worker te starten voorbij is',
+    'Hermes will not start it again on its own: its last run failed on a login, quota or billing error': 'Hermes start het niet uit zichzelf opnieuw: de laatste uitvoering mislukte door een inlog-, quota- of factureringsfout',
+    'Waiting on its parent mission': 'Wacht op de bovenliggende missie',
+    'Waiting on another mission': 'Wacht op een andere missie',
+    'Filed as blocked': 'Als geblokkeerd ingediend',
+    'Blocked again for the same reason: Hermes\' loop breaker moved it to Triage, where Hermes may split it into sub-tasks on its own': 'Opnieuw geblokkeerd om dezelfde reden: de lusbreker van Hermes heeft het naar Triage verplaatst, waar Hermes het zelf in subtaken kan opsplitsen',
+    'Resumed': 'Hervat',
+    'Ready to start': 'Klaar om te starten',
+    'Worker started': 'Worker gestart',
+    'Split into smaller missions': 'Opgesplitst in kleinere missies',
+    'Submitted for review': 'Ter beoordeling ingediend',
+    'Sent back with changes requested': 'Teruggestuurd met gevraagde wijzigingen',
+    'Held: {why}': 'Vastgehouden: {why}',
+    'Not started: its parent missions are not done': 'Niet gestart: de bovenliggende missies zijn niet af',
+    'Not started: {why}': 'Niet gestart: {why}',
+    'Not started': 'Niet gestart',
+    'Hit a rate limit': 'Limiet bereikt',
+    'Timed out': 'Time-out',
+    'Gave up': 'Opgegeven',
+    'Worker could not start': 'Worker kon niet starten',
+    'Worker ended without reporting back': 'Worker stopte zonder terugmelding',
+    'Stopped': 'Gestopt',
+    '; released': '; vrijgegeven',
+    'Parked': 'Geparkeerd',
+    'Tip from Hermes': 'Tip van Hermes',
+    'completed': 'voltooide',
+    'answered': 'beantwoordde',
+    'a ticket': 'een ticket',
+    'discarded': 'gooide [thing] weg',
+    'parked': 'parkeerde',
+    'reopened': 'heropende',
+    'marked': 'markeerde',
+    'a stuck mission': 'een vastzittende missie',
+    'as fine': 'als in orde',
+    'blocked': 'blokkeerde',
+    'a mission': 'een missie',
+    'moved': 'verplaatste',
+    'to Trash': 'naar de prullenbak',
+    'archived': 'archiveerde',
+    'restored': 'herstelde',
+    'deleted for good': 'verwijderde [thing] voorgoed',
+    'handed over': 'droeg [thing] over',
+    'nudged': 'spoorde aan',
+    'restarted': 'herstartte',
+    'took back': 'nam [thing] terug',
+    'stopped the run of': 'stopte de run van',
+    'labelled': 'gaf [thing] een label',
+    'took a label off': 'haalde een label weg van',
+    'changed several missions at once': 'wijzigde meerdere missies tegelijk',
+    'paused': 'pauzeerde',
+    'a scheduled job': 'een geplande taak',
+    'asked the squad for': 'vroeg het team om',
+    'a task': 'een taak',
+    'paused requests to': 'pauzeerde verzoeken aan',
+    'an agent': 'een agent',
+    'added': 'voegde toe',
+    'a client': 'een klant',
+    'updated': 'werkte bij',
+    'made a change to': 'wijzigde',
+    'the organigram': 'het organigram',
+    'undid a change to': 'maakte een wijziging in [thing] ongedaan',
+    'an idea': 'een idee',
+    'edited': 'bewerkte',
+    'approved': 'keurde goed',
+    'rejected': 'weigerde',
+    'made a mission of': 'maakte een missie van',
+    'made a mission from': 'maakte een missie uit',
+    'dropped': 'liet vallen',
+    'a dropped idea': 'een vallen gelaten idee',
+    'skipped': 'sloeg over',
+    'a repeated idea drop': 'een herhaalde ideeënmelding',
+    'took in': 'nam op',
+    'the daily brief': 'de dagelijkse briefing',
+    'linked the daily brief to': 'koppelde de dagelijkse briefing aan',
+    'its scheduled job': 'de geplande taak ervan',
+    'switched': 'schakelde om',
+    'set up Face ID': 'stelde Face ID in',
+    'changed when Face ID is asked for': 'wijzigde wanneer om Face ID wordt gevraagd',
+    'confirmed a chat approval with Face ID': 'bevestigde een chatgoedkeuring met Face ID',
+    'the password vault': 'de wachtwoordkluis',
+    'creating a scheduled job': 'het maken van een geplande taak',
+    'changing a scheduled job': 'het wijzigen van een geplande taak',
+    'resuming a scheduled job': 'het hervatten van een geplande taak',
+    'running a scheduled job now': 'het nu uitvoeren van een geplande taak',
+    'deleting a scheduled job': 'het verwijderen van een geplande taak',
+    'starting a mission': 'het starten van een missie',
+    'specifying a card': 'het uitwerken van een kaart',
+    'splitting a card': 'het splitsen van een kaart',
+    'changing kanban settings': 'het wijzigen van de kanban-instellingen',
+    'rewriting a memory card': 'het herschrijven van een geheugenkaart',
+    'adding a memory': 'het toevoegen van een herinnering',
+    'deleting a memory': 'het verwijderen van een herinnering',
+    'correcting a memory': 'het corrigeren van een herinnering',
+    'publishing to Substack': 'het publiceren op Substack',
+    'scheduling a Substack post': 'het inplannen van een Substack-bericht',
+    'queueing a Substack reply': 'het in de wachtrij zetten van een Substack-reactie',
+    'moving a deal to another stage': 'het verplaatsen van een deal naar een andere fase',
+    'adding a contact': 'het toevoegen van een contact',
+    'adding a note to a contact': 'het toevoegen van een notitie aan een contact',
+    'adding a trigger to the triggers file': 'het toevoegen van een trigger aan het triggerbestand',
+    'changing a trigger in the triggers file': 'het wijzigen van een trigger in het triggerbestand',
+    'pausing a trigger in the triggers file': 'het pauzeren van een trigger in het triggerbestand',
+    'resuming a trigger in the triggers file': 'het hervatten van een trigger in het triggerbestand',
+    'correcting a memory or soul file': 'het corrigeren van een geheugen- of soul-bestand',
+    'deleting a client': 'het verwijderen van een klant',
+    'replying to a support ticket': 'het beantwoorden van een supportticket',
+    'proposed {what}': 'stelde {what} voor',
+    'approved {what}': 'keurde {what} goed',
+    'rejected {what}': 'weigerde {what}',
+    'finished {what}': 'rondde {what} af',
+    'let expire the request for {what}': 'liet het verzoek voor {what} verlopen',
+    'replaced the request for {what}': 'verving het verzoek voor {what}',
+    'turned down {what}': 'wees {what} af',
+    'could not finish {what}': 'kon {what} niet afronden',
+    'stopped, as out of date, {what}': 'stopte {what}, omdat het verouderd was',
+    'lost track of, and will retry, {what}': 'raakte {what} kwijt en probeert het opnieuw',
+    'Answered': 'Beantwoord',
+    'Answer saved, not resumed': 'Antwoord opgeslagen, niet hervat',
+    'Answer not confirmed': 'Antwoord niet bevestigd',
+    'Discard not finished': 'Weggooien niet afgerond',
+    'Park not finished': 'Parkeren niet afgerond',
+    'Proposed': 'Voorgesteld',
+    'Approved': 'Goedgekeurd',
+    'Rejected': 'Geweigerd',
+    'Expired': 'Verlopen',
+    'Replaced': 'Vervangen',
+    'Turned down': 'Afgewezen',
+    'Failed': 'Mislukt',
+    'Waiting': 'Wachtend',
+    'Stopped: out of date': 'Gestopt: verouderd',
+    'Lost track, will retry': 'Spoor kwijt, nieuwe poging',
+    'Created': 'Aangemaakt',
+    'Updated': 'Bijgewerkt',
+    'Taken in': 'Opgenomen',
+    'Linked': 'Gekoppeld',
+    'Mission created': 'Missie aangemaakt',
+    'In Trash': 'In de prullenbak',
+    'Restored': 'Hersteld',
+    'Deleted': 'Verwijderd',
+    'Handed over': 'Overgedragen',
+    'Nudged': 'Aangespoord',
+    'Restarted': 'Herstart',
+    'Taken back': 'Teruggenomen',
+    'Not paused: it is running': 'Niet gepauzeerd: loopt nog',
+    'Made a mission': 'Missie gemaakt',
+    'Confirmed': 'Bevestigd',
+    'Set up': 'Ingesteld',
+    'Removed': 'Verwijderd',
+    'Face ID on': 'Face ID aan',
+    'Face ID off': 'Face ID uit',
+    'Refused': 'Geweigerd',
+    'Sent': 'Verstuurd',
+    'Not sent': 'Niet verstuurd',
+    'Turned on': 'Aangezet',
+    'Turned off': 'Uitgezet',
+    'Not changed': 'Niet gewijzigd',
+    'Not staged': 'Niet klaargezet',
+    'resumed': 'hervatte',
+    'failed': 'mislukt',
+    'About the status timeline': 'Over de statustijdlijn',
+    'The newest {shown} of {n} task events on this profile\'s runs timeline. The whole history is on Runs.': 'De nieuwste {shown} van {n} taakgebeurtenis op de uitvoeringstijdlijn van dit profiel. De hele geschiedenis staat bij Uitvoeringen. || De nieuwste {shown} van {n} taakgebeurtenissen op de uitvoeringstijdlijn van dit profiel. De hele geschiedenis staat bij Uitvoeringen.',
+    'About recent missions': 'Over recente missies',
+    'The newest {shown} of {n} mission roots the board holds for this profile. A task the board files under another is drawn on its mission, and the whole board is on Missions.': 'De nieuwste {shown} van {n} hoofdmissie die het bord voor dit profiel bevat. Een taak die het bord onder een andere indeelt, staat bij haar missie, en het hele bord staat bij Missies. || De nieuwste {shown} van {n} hoofdmissies die het bord voor dit profiel bevat. Een taak die het bord onder een andere indeelt, staat bij haar missie, en het hele bord staat bij Missies.',
+    'The board answered and holds no task of this profile\'s that no other task is filed under.': 'Het bord antwoordde en bevat geen taak van dit profiel waaronder niet al een andere taak is ingedeeld.',
+    '{n} are turned off, drawn first.': '{n} staat uit en wordt eerst getoond. || {n} staan uit en worden eerst getoond.',
+    'none is turned off.': 'geen enkele staat uit.',
+    'Showing the first {shown} of {n} skills Hermes lists for this profile: {agent} made by an agent, {hub} from the hub, {bundled} bundled with Hermes; {off}': 'De eerste {shown} van {n} vaardigheid die Hermes voor dit profiel vermeldt: {agent} door een agent gemaakt, {hub} van de hub, {bundled} meegeleverd met Hermes; {off} || De eerste {shown} van {n} vaardigheden die Hermes voor dit profiel vermeldt: {agent} door een agent gemaakt, {hub} van de hub, {bundled} meegeleverd met Hermes; {off}',
+    'All {n} skills Hermes lists for this profile: {agent} made by an agent, {hub} from the hub, {bundled} bundled with Hermes; {off}': 'Alle {n} vaardigheid die Hermes voor dit profiel vermeldt: {agent} door een agent gemaakt, {hub} van de hub, {bundled} meegeleverd met Hermes; {off} || Alle {n} vaardigheden die Hermes voor dit profiel vermeldt: {agent} door een agent gemaakt, {hub} van de hub, {bundled} meegeleverd met Hermes; {off}',
+    'About these skills': 'Over deze vaardigheden',
+    'The skills this profile can load, not a claim about what it is expert in.': 'De vaardigheden die dit profiel kan laden, geen bewering over waar het goed in is.',
+    'About this activity': 'Over deze activiteit',
+    'The newest {shown} of {n} audit events the trail attributes to this profile: the row names it as the actor, or the item it acted on is its own task or staged decision. The whole trail is on Activity.': 'De nieuwste {shown} van {n} auditgebeurtenis die het spoor aan dit profiel toeschrijft: de rij noemt het als actor, of het item waarop het handelde is zijn eigen taak of klaargezette beslissing. Het hele spoor staat bij Activiteit. || De nieuwste {shown} van {n} auditgebeurtenissen die het spoor aan dit profiel toeschrijft: de rij noemt het als actor, of het item waarop het handelde is zijn eigen taak of klaargezette beslissing. Het hele spoor staat bij Activiteit.',
+    'Chat with {name}': 'Chat met {name}',
+    'Marked high with no reason given, shown as normal.': 'Als hoog gemarkeerd zonder reden, getoond als normaal.'
   },
   fr: {
+    'Cancel': 'Annuler',
+    'Turn off': 'Désactiver',
+    'Turn on': 'Activer',
+    '{name} is on for {who} now. Hermes offers it from {who}\'s next conversation.': '{name} est maintenant activée pour {who}. Hermes la propose dès la prochaine conversation de {who}.',
+    '{name} is off for {who} now. A conversation already running keeps it; the next one does not.': '{name} est maintenant désactivée pour {who}. Une conversation déjà en cours la garde ; la suivante ne l’aura pas.',
+    'Hermes kept {name} on for {who}: its list still shows it on after the change.': 'Hermes a laissé {name} activée pour {who} : sa liste l’indique toujours comme activée après la modification.',
+    'Hermes kept {name} off for {who}: its list still shows it off after the change.': 'Hermes a laissé {name} désactivée pour {who} : sa liste l’indique toujours comme désactivée après la modification.',
+    'The change was sent, but Hermes\' list could not be read back: {reason}': 'La modification a été envoyée, mais la liste de Hermes n’a pas pu être relue : {reason}',
+    'no reason reported': 'aucun motif signalé',
+    'Turn off {name} for {who}': 'Désactiver {name} pour {who}',
+    'Turn on {name} for {who}': 'Activer {name} pour {who}',
+    'Turn off {name} for {who}? Hermes stops offering it to {who} from the next conversation; one already running keeps it. You can turn it on again here.': 'Désactiver {name} pour {who} ? Hermes ne la propose plus à {who} dès la prochaine conversation ; une conversation déjà en cours la garde. Vous pouvez la réactiver ici.',
+    'Turn on {name} for {who}? Hermes offers it to {who} from the next conversation.': 'Activer {name} pour {who} ? Hermes la propose à {who} dès la prochaine conversation.',
+    'Saved.': 'Enregistré.',
+    'A different text was stored than was sent; this is what is stored now.': 'Un texte différent de celui envoyé a été enregistré ; voici ce qui est enregistré maintenant.',
+    'A description was written and saved.': 'Une description a été rédigée et enregistrée.',
+    'No description was written: {why}. The description is as it was.': 'Aucune description n’a été rédigée : {why}. La description est inchangée.',
+    'no reason given': 'aucune raison donnée',
+    'Replace {who}\'s {what} ({now} characters now, {after} after)? It applies from {who}\'s next conversation.': 'Remplacer {what} de {who} ({now} caractères actuellement, {after} après) ? Cela s’applique dès la prochaine conversation de {who}.',
+    'Save': 'Enregistrer',
+    'Undo changes': 'Annuler les modifications',
+    'Write one for me': 'Rédigez-en une pour moi',
+    'Writing a description; this takes about a minute.': 'Rédaction d’une description ; cela prend environ une minute.',
+    '{who}\'s stored model is {model}.': 'Le modèle enregistré de {who} est {model}.',
+    'Now: {model} ({provider})': 'Actuellement : {model} ({provider})',
+    'Now: the default': 'Actuellement : le défaut',
+    'Choose a model': 'Choisir un modèle',
+    '{name} (not signed in)': '{name} (non connecté)',
+    'The model list could not be read.': 'La liste des modèles n’a pas pu être lue.',
+    'Change {who}\'s model from {from} to {to}? It applies from the next conversation.': 'Changer le modèle de {who} de {from} à {to} ? Cela s’applique dès la prochaine conversation.',
+    'the default': 'le défaut',
+    'The soul could not be read: {why}': 'La soul n’a pas pu être lue : {why}',
+    'Staged for your approval. Review it in My Tickets; {file} is not changed until you approve it. {effect}': 'Préparé pour votre approbation. Examinez-le dans Mes tickets ; {file} ne change qu’une fois que vous l’avez approuvé. {effect}',
+    'A change to {who}\'s soul is staged for your approval and shown as a diff. It applies from {who}\'s next conversation.': 'Un changement de la soul de {who} est préparé pour votre approbation et montré sous forme de différences. Il s’applique dès la prochaine conversation de {who}.',
+    'Edit soul': 'Modifier la soul',
+    'Soul': 'Soul',
+    '{n} characters': '{n} caractère || {n} caractères',
+    'Show changes': 'Afficher les modifications',
+    'Stage for approval': 'Préparer pour approbation',
+    'Close': 'Fermer',
+    '{who}\'s profile could not be read: {error}': 'Le profil de {who} n’a pas pu être lu : {error}',
+    'Reading {who}\'s profile': 'Lecture du profil de {who}',
+    'Description and model': 'Description et modèle',
+    '{who}\'s description and model could not be read: {error}': 'La description et le modèle de {who} n’ont pas pu être lus : {error}',
+    '{who} has no MCP servers.': '{who} n’a aucun serveur MCP.',
+    'Turn off {server}': 'Désactiver {server}',
+    'Turn on {server}': 'Activer {server}',
+    'Turn off {server} for {who}? It applies from the next conversation; its settings are kept.': 'Désactiver {server} pour {who} ? Cela s’applique dès la prochaine conversation ; ses réglages sont conservés.',
+    'Turn on {server} for {who}? It applies from the next conversation; its settings are kept.': 'Activer {server} pour {who} ? Cela s’applique dès la prochaine conversation ; ses réglages sont conservés.',
+    'The skills could not be read: {why}': 'Les compétences n’ont pas pu être lues : {why}',
+    'The MCP servers could not be read: {why}': 'Les serveurs MCP n’ont pas pu être lus : {why}',
     'Aging': 'Anciens',
     'And {n} missions are stuck: nothing has moved them for days.': 'Et {n} mission est bloquée : rien n’a bougé depuis des jours. || Et {n} missions sont bloquées : rien n’a bougé depuis des jours.',
     'Another mission\'s workspace': 'Espace de travail d’une autre mission',
@@ -1363,8 +1817,354 @@ const X = {
     'Not reported by Hermes': 'Non signalé par Hermes',
     'Open agent view': 'Ouvrir la vue de l’agent',
     'Open recent session': 'Ouvrir la session récente',
-    'Reports to': 'Rattaché à',
-    '{model} via {provider}': '{model} via {provider}'
+    '{model} via {provider}': '{model} via {provider}',
+    'recorded after now': 'enregistré après maintenant',
+    'less than a minute ago': 'il y a moins d’une minute',
+    '{n}m ago': 'il y a {n} min',
+    '{n}h ago': 'il y a {n} h',
+    '{n} days ago': 'il y a {n} jour || il y a {n} jours',
+    'Status timeline': 'Chronologie des statuts',
+    'Reading': 'Lecture',
+    'No task event is recorded for {name}.': 'Aucun événement de tâche n’est enregistré pour {name}.',
+    'Mission {id}': 'Mission {id}',
+    'Mission: {title}': 'Mission : {title}',
+    'Recent missions': 'Missions récentes',
+    'The board could not be read: {error}. Nothing is claimed here about this profile\'s missions.': 'Le tableau n’a pas pu être lu : {error}. Rien n’est affirmé ici sur les missions de ce profil.',
+    'No recent missions.': 'Aucune mission récente.',
+    'Untitled mission': 'Mission sans titre',
+    'Filed {when}': 'Classée {when}',
+    'Skills': 'Compétences',
+    'View all': 'Tout voir',
+    'Made by an agent': 'Créée par un agent',
+    'From the hub': 'Depuis le hub',
+    'Bundled with Hermes': 'Fournie avec Hermes',
+    'Origin not reported': 'Origine non indiquée',
+    'Use not reported': 'Utilisation non indiquée',
+    'No recorded use': 'Aucune utilisation enregistrée',
+    '{n} recorded uses, reads or edits': '{n} utilisation, lecture ou modification enregistrée || {n} utilisations, lectures ou modifications enregistrées',
+    'Hermes lists no skill for this profile.': 'Hermes ne liste aucune compétence pour ce profil.',
+    'Skills this profile can load': 'Compétences que ce profil peut charger',
+    'unnamed skill': 'compétence sans nom',
+    'off': 'désactivé',
+    'Hide the list': 'Masquer la liste',
+    'Turn skills on or off': 'Activer ou désactiver des compétences',
+    'Every skill Hermes lists for this profile': 'Chaque compétence que Hermes liste pour ce profil',
+    'On': 'Activé',
+    'Off': 'Désactivé',
+    'State not reported': 'État non signalé',
+    'Activity': 'Activité',
+    'Nothing {name} did through this console yet.': '{name} n’a encore rien fait via cette console.',
+    'Attention': 'Attention',
+    'Attention could not be determined: {reason}': 'L’attention n’a pas pu être déterminée : {reason}',
+    'This is not an all-clear. An ask waiting on you for this profile may be behind whatever could not be read.': 'Ce n’est pas un feu vert. Une demande qui attend votre réponse pour ce profil peut se cacher derrière ce qui n’a pas pu être lu.',
+    'the needs-you lane could not be read: {error}': 'la file des demandes qui vous attendent n’a pas pu être lue : {error}',
+    'the lane answered but could not read every source it draws on: {sources}': 'la file a répondu mais n’a pas pu lire toutes les sources dont elle se nourrit : {sources}',
+    'the lane answered without the items this block is drawn from': 'la file a répondu sans les éléments dont ce bloc est tiré',
+    '{n} missions of {name}\'s have made no progress and are on My Tickets as stuck. That is not an ask.': '{n} mission de {name} n’a pas progressé et figure dans Mes tickets comme bloquée. Ce n’est pas une demande. || {n} missions de {name} n’ont pas progressé et figurent dans Mes tickets comme bloquées. Ce n’est pas une demande.',
+    'All caught up': 'Tout est à jour',
+    'The needs-you lane was read and holds {n} asks in total, none of them {name}\'s.': 'La file des demandes qui vous attendent a été lue et contient {n} demande au total, aucune pour {name}. || La file des demandes qui vous attendent a été lue et contient {n} demandes au total, aucune pour {name}.',
+    '{n} of this profile\'s asks are waiting on a person.': '{n} des demandes de ce profil attend une personne. || {n} des demandes de ce profil attendent une personne.',
+    'Open the ticket {title}': 'Ouvrir le ticket {title}',
+    'Computer': 'Ordinateur',
+    '{name} is using it.': '{name} l’utilise.',
+    'cadence not reported': 'cadence non signalée',
+    'today at {time}': 'aujourd’hui à {time}',
+    'tomorrow at {time}': 'demain à {time}',
+    '{date} at {time}': '{date} à {time}',
+    'The schedule could not be read for {name}: {error}': 'Le planning n’a pas pu être lu pour {name} : {error}',
+    'Next: {job} · {when}': 'Suivante : {job} · {when}',
+    'No scheduled run is recorded for {name} yet.': 'Aucune exécution planifiée n’est encore enregistrée pour {name}.',
+    'Working on now': 'En cours',
+    'The board could not be read: {error}. Nothing is claimed here about what this profile is running.': 'Le tableau n’a pas pu être lu : {error}. Rien n’est affirmé ici sur ce que ce profil exécute.',
+    'Priority {priority} · {id}': 'Priorité {priority} · {id}',
+    'Nothing is running for {name} right now.': 'Rien ne tourne pour {name} en ce moment.',
+    'unavailable': 'indisponible',
+    'No rate': 'Pas de taux',
+    'The record': 'Le bilan',
+    'Completed': 'Terminé',
+    'Escalations': 'Escalades',
+    'Drafts': 'Brouillons',
+    'Success': 'Réussite',
+    'Gateway unknown': 'Passerelle inconnue',
+    'WORKING': 'AU TRAVAIL',
+    'IDLE': 'INACTIF',
+    'Lead': 'Responsable',
+    'No role is recorded for this profile': 'Aucun rôle n’est enregistré pour ce profil',
+    'What the system enforces for {name} →': 'Ce que le système impose à {name} →',
+    'Manage {name}': 'Gérer {name}',
+    'Hire a team mate': 'Recruter un coéquipier',
+    'Manage your staff': 'Gérer votre équipe',
+    'resumed work on': '[a] relancé',
+    'without Face ID': 'sans Face ID',
+    'Manage {name}\'s profile': 'Gérer le profil de {name}',
+    'Gateway and dispatch details': 'Détails de la passerelle et de l’envoi',
+    'Evidence: {details}': 'Éléments : {details}',
+    'No gateway evidence was reported.': 'Aucun élément de la passerelle n’a été signalé.',
+    'Sources disagree': 'Les sources divergent',
+    'Dispatch paused': 'Envoi en pause',
+    '{n} Mission Control requests are held for this profile.': '{n} demande de Mission Control est retenue pour ce profil. || {n} demandes de Mission Control sont retenues pour ce profil.',
+    '{name}\'s computer': 'L’ordinateur de {name}',
+    'Not read: {reason}.': 'Non lu : {reason}.',
+    'Not read.': 'Non lu.',
+    'Cannot be undone': 'Irréversible',
+    'Writes outside Hermes': 'Écrit en dehors de Hermes',
+    'Changes Hermes itself': 'Modifie Hermes lui-même',
+    'Enforced by the system': 'Imposé par le système',
+    'The agent cannot do otherwise.': 'L’agent ne peut pas faire autrement.',
+    'Toolsets': 'Jeux d’outils',
+    'None.': 'Aucun.',
+    'None is set.': 'Aucun n’est défini.',
+    'Turned off: {names}': 'Désactivés : {names}',
+    'MCP servers': 'Serveurs MCP',
+    'on': 'activé',
+    'allowed tools: {names}': 'outils autorisés : {names}',
+    'none': 'aucun',
+    'blocked tools: {names}': 'outils bloqués : {names}',
+    'Hermes approvals': 'Approbations de Hermes',
+    'Mode: {mode}.': 'Mode : {mode}.',
+    'not set': 'non défini',
+    '{n} commands on the allow-list.': '{n} commande sur la liste d’autorisation. || {n} commandes sur la liste d’autorisation.',
+    'No allow-list is set.': 'Aucune liste d’autorisation n’est définie.',
+    'Not set.': 'Non défini.',
+    'Locked skills': 'Compétences verrouillées',
+    'Waits for your approval': 'Attend votre approbation',
+    'yes': 'oui',
+    'no': 'non',
+    'Always behind it: {kinds}.': 'Toujours derrière : {kinds}.',
+    'Nothing is always behind it.': 'Rien n’est toujours derrière.',
+    'Rules in text': 'Règles écrites',
+    'The agent is told. Nothing stops it doing otherwise.': 'L’agent en est informé. Rien ne l’empêche de faire autrement.',
+    'Locked skills\' rules': 'Règles des compétences verrouillées',
+    'Craft skills': 'Compétences métier',
+    'Hermes\' dispatcher will not start it (it says: {said})': 'Le répartiteur de Hermes ne la démarrera pas (il indique : {said})',
+    'Hermes\' dispatcher will not start it': 'Le répartiteur de Hermes ne la démarrera pas',
+    'an untyped event': 'un événement sans type',
+    '· run {id}': '· exécution {id}',
+    'turned on Face ID for consequential approvals': '[a] activé Face ID pour les approbations importantes',
+    'turned off Face ID for consequential approvals': '[a] désactivé Face ID pour les approbations importantes',
+    'The Face ID link was sent to you by DM': 'Le lien Face ID vous a été envoyé par message privé',
+    'The Face ID link could not be sent to you by DM': 'Le lien Face ID n’a pas pu vous être envoyé par message privé',
+    'refused a Face ID check': '[a] refusé une vérification Face ID',
+    'proposed a support reply that was not staged: {reason}': '[a] proposé une réponse de support qui n’a pas été préparée : {reason}',
+    'proposed a support reply that was not staged': '[a] proposé une réponse de support qui n’a pas été préparée',
+    'turned on': '[a] activé',
+    'turned off': '[a] désactivé',
+    'tried to switch': '[a] essayé de basculer',
+    'the skill “{skill}”': 'la compétence « {skill} »',
+    'a skill': 'une compétence',
+    'resumed requests to': '[a] repris les demandes à',
+    'the squad': 'l’équipe',
+    'tried to change the reply voice of {name}': '[a] essayé de modifier la voix de réponse de {name}',
+    'changed the reply voice of {name}': '[a] modifié la voix de réponse de {name}',
+    'tried to change the spending settings of {name}': '[a] essayé de modifier les réglages de dépenses pour {name}',
+    'tried to change the safety settings of {name}': '[a] essayé de modifier les réglages de sécurité pour {name}',
+    'changed the spending settings of {name}': '[a] modifié les réglages de dépenses pour {name}',
+    'changed the safety settings of {name}': '[a] modifié les réglages de sécurité pour {name}',
+    '(only the owner sees the values)': '(seul le propriétaire voit les valeurs)',
+    'tried to label': '[a] essayé d’étiqueter',
+    'tried to take a label off': '[a] essayé de retirer une étiquette de',
+    'changed {n} missions at once': '[a] modifié {n} mission à la fois || [a] modifié {n} missions à la fois',
+    'could not move': '[n’a] pas pu déplacer',
+    'could not hand over': '[n’a] pas pu transférer',
+    'tried to move': '[a] essayé de déplacer',
+    'tried to hand over': '[a] essayé de transférer',
+    '{noun} no longer on its board': '{noun} qui n’est plus sur son tableau',
+    'from a board that has since been deleted': 'd’un tableau qui a été supprimé depuis',
+    'acted on a request for {what}': '[a] traité une demande concernant {what}',
+    'filed a {kind} task': '[a] déposé une tâche de type {kind}',
+    'did something the record does not name': '[a] fait quelque chose que l’historique ne précise pas',
+    'You': 'Vous',
+    '{n} records on the timeline carry no usable instant and are not placed on it at all.': '{n} enregistrement de la chronologie n’a pas d’instant exploitable et n’y est pas placé du tout. || {n} enregistrements de la chronologie n’ont pas d’instant exploitable et n’y sont pas placés du tout.',
+    'The events on the trail name {actors} as their actor and act on nothing of this profile\'s, so nothing is claimed about them here.': 'Les événements de la piste nomment {actors} comme acteur et ne portent sur rien de ce profil : rien n’est affirmé à leur sujet ici.',
+    '{name} works directly on the computer that runs Hermes, so there is no screen of its own to watch here. An agent whose terminal runs in Docker has one.': '{name} travaille directement sur l’ordinateur qui fait tourner Hermes : il n’y a donc pas d’écran propre à suivre ici. Un agent dont le terminal tourne dans Docker en a un.',
+    '{name}\'s screen is not running.': 'L’écran de {name} ne tourne pas.',
+    'A person has control; {name} waits.': 'Une personne a la main ; {name} attend.',
+    'Reading the screen…': 'Lecture de l’écran…',
+    'You have the keyboard, so no snapshot is taken.': 'Vous avez le clavier : aucune capture n’est faite.',
+    'No snapshot yet.': 'Pas encore de capture.',
+    '{n} jobs are on record for this profile, none with a fire time still to come.': '{n} tâche est enregistrée pour ce profil, aucune avec une heure de départ à venir. || {n} tâches sont enregistrées pour ce profil, aucune avec une heure de départ à venir.',
+    'This profile\'s tasks that the board files as done': 'Les tâches de ce profil que le tableau classe comme terminées',
+    'This profile\'s tasks the board files as running or ready, not parked and not held by Hermes': 'Les tâches de ce profil que le tableau classe comme en cours ou prêtes, ni mises en attente ni retenues par Hermes',
+    'This profile\'s blocked asks: work that is stopped on a person': 'Les demandes bloquées de ce profil : du travail arrêté en attente d’une personne',
+    'This profile\'s staged proposals the approval store still counts as pending': 'Les propositions préparées de ce profil que le registre d’approbations compte encore comme en attente',
+    '{ok} of {finished} finished runs recorded an ok outcome ({ok} ok, {failed} failed).': '{ok} exécutions terminées sur {finished} ont un résultat ok ({ok} ok, {failed} échecs).',
+    'Hermes will not start it while a comment from the last 24 hours links a pull request': 'Hermes ne la démarrera pas tant qu’un commentaire des dernières 24 heures renvoie à une pull request',
+    'Hermes will not start it again within an hour of its last finished run': 'Hermes ne la redémarrera pas dans l’heure qui suit sa dernière exécution terminée',
+    'Hermes will not start it until the wait after its last run hit a rate limit is over': 'Hermes ne la démarrera pas avant la fin de l’attente qui suit sa dernière exécution ayant atteint une limite de débit',
+    'Hermes will not start it until the wait after this machine refused to start its last worker is over': 'Hermes ne la démarrera pas avant la fin de l’attente qui suit le refus de cette machine de démarrer son dernier worker',
+    'Hermes will not start it again on its own: its last run failed on a login, quota or billing error': 'Hermes ne la redémarrera pas de lui-même : sa dernière exécution a échoué sur une erreur de connexion, de quota ou de facturation',
+    'Waiting on its parent mission': 'En attente de sa mission parente',
+    'Waiting on another mission': 'En attente d’une autre mission',
+    'Filed as blocked': 'Déposée comme bloquée',
+    'Blocked again for the same reason: Hermes\' loop breaker moved it to Triage, where Hermes may split it into sub-tasks on its own': 'De nouveau bloquée pour la même raison : le coupe-boucle de Hermes l’a déplacée vers Tri, où Hermes peut la scinder lui-même en sous-tâches',
+    'Resumed': 'Reprise',
+    'Ready to start': 'Prête à démarrer',
+    'Worker started': 'Worker démarré',
+    'Split into smaller missions': 'Scindée en missions plus petites',
+    'Submitted for review': 'Soumise pour revue',
+    'Sent back with changes requested': 'Renvoyée avec des modifications demandées',
+    'Held: {why}': 'Retenue : {why}',
+    'Not started: its parent missions are not done': 'Non démarrée : ses missions parentes ne sont pas terminées',
+    'Not started: {why}': 'Non démarrée : {why}',
+    'Not started': 'Non démarrée',
+    'Hit a rate limit': 'Limite de débit atteinte',
+    'Timed out': 'Délai dépassé',
+    'Gave up': 'Abandonnée',
+    'Worker could not start': 'Le worker n’a pas pu démarrer',
+    'Worker ended without reporting back': 'Le worker s’est arrêté sans rendre compte',
+    'Stopped': 'Arrêté',
+    '; released': '; libérée',
+    'Parked': 'Mise en attente',
+    'Tip from Hermes': 'Conseil de Hermes',
+    'completed': 'a terminé',
+    'answered': '[a] répondu à',
+    'a ticket': 'un ticket',
+    'discarded': '[a] écarté',
+    'parked': '[a] mis en attente',
+    'reopened': '[a] rouvert',
+    'marked': '[a] marqué',
+    'a stuck mission': 'une mission bloquée',
+    'as fine': 'comme sans problème',
+    'blocked': '[a] bloqué',
+    'a mission': 'une mission',
+    'moved': '[a] déplacé',
+    'to Trash': 'vers la corbeille',
+    'archived': '[a] archivé',
+    'restored': '[a] restauré',
+    'deleted for good': '[a] supprimé définitivement',
+    'handed over': '[a] transféré',
+    'nudged': '[a] relancé',
+    'restarted': '[a] redémarré',
+    'took back': '[a] récupéré',
+    'stopped the run of': '[a] arrêté l’exécution de',
+    'labelled': '[a] étiqueté',
+    'took a label off': '[a] retiré une étiquette de',
+    'changed several missions at once': '[a] modifié plusieurs missions à la fois',
+    'paused': '[a] mis en pause',
+    'a scheduled job': 'une tâche planifiée',
+    'asked the squad for': '[a] demandé à l’équipe',
+    'a task': 'une tâche',
+    'paused requests to': '[a] mis en pause les demandes à',
+    'an agent': 'un agent',
+    'added': '[a] ajouté',
+    'a client': 'un client',
+    'updated': '[a] mis à jour',
+    'made a change to': '[a] modifié',
+    'the organigram': 'l’organigramme',
+    'undid a change to': '[a] annulé une modification de',
+    'an idea': 'une idée',
+    'edited': '[a] modifié',
+    'approved': '[a] approuvé',
+    'rejected': '[a] refusé',
+    'made a mission of': '[a] fait une mission de',
+    'made a mission from': '[a] fait une mission à partir de',
+    'dropped': '[a] abandonné',
+    'a dropped idea': 'une idée abandonnée',
+    'skipped': '[a] ignoré',
+    'a repeated idea drop': 'un dépôt d’idée répété',
+    'took in': '[a] pris en compte',
+    'the daily brief': 'le brief quotidien',
+    'linked the daily brief to': '[a] lié le brief quotidien à',
+    'its scheduled job': 'sa tâche planifiée',
+    'switched': '[a] basculé',
+    'set up Face ID': '[a] configuré Face ID',
+    'changed when Face ID is asked for': '[a] modifié quand Face ID est demandé',
+    'confirmed a chat approval with Face ID': '[a] confirmé une approbation de discussion avec Face ID',
+    'the password vault': 'le coffre',
+    'creating a scheduled job': 'la création d’une tâche planifiée',
+    'changing a scheduled job': 'la modification d’une tâche planifiée',
+    'resuming a scheduled job': 'la reprise d’une tâche planifiée',
+    'running a scheduled job now': 'l’exécution immédiate d’une tâche planifiée',
+    'deleting a scheduled job': 'la suppression d’une tâche planifiée',
+    'starting a mission': 'le démarrage d’une mission',
+    'specifying a card': 'la précision d’une carte',
+    'splitting a card': 'la division d’une carte',
+    'changing kanban settings': 'la modification des réglages du kanban',
+    'rewriting a memory card': 'la réécriture d’une fiche de mémoire',
+    'adding a memory': 'l’ajout d’un souvenir',
+    'deleting a memory': 'la suppression d’un souvenir',
+    'correcting a memory': 'la correction d’un souvenir',
+    'publishing to Substack': 'la publication sur Substack',
+    'scheduling a Substack post': 'la programmation d’une publication Substack',
+    'queueing a Substack reply': 'la mise en file d’une réponse Substack',
+    'moving a deal to another stage': 'le passage d’une affaire à une autre étape',
+    'adding a contact': 'l’ajout d’un contact',
+    'adding a note to a contact': 'l’ajout d’une note à un contact',
+    'adding a trigger to the triggers file': 'l’ajout d’un déclencheur au fichier des déclencheurs',
+    'changing a trigger in the triggers file': 'la modification d’un déclencheur du fichier des déclencheurs',
+    'pausing a trigger in the triggers file': 'la mise en pause d’un déclencheur du fichier des déclencheurs',
+    'resuming a trigger in the triggers file': 'la reprise d’un déclencheur du fichier des déclencheurs',
+    'correcting a memory or soul file': 'la correction d’un fichier de mémoire ou de soul',
+    'deleting a client': 'la suppression d’un client',
+    'replying to a support ticket': 'la réponse à un ticket de support',
+    'proposed {what}': '[a] proposé {what}',
+    'approved {what}': '[a] approuvé {what}',
+    'rejected {what}': '[a] refusé {what}',
+    'finished {what}': '[a] terminé {what}',
+    'let expire the request for {what}': '[a] laissé expirer la demande concernant {what}',
+    'replaced the request for {what}': '[a] remplacé la demande concernant {what}',
+    'turned down {what}': '[a] rejeté {what}',
+    'could not finish {what}': '[n’a] pas pu terminer {what}',
+    'stopped, as out of date, {what}': '[a] arrêté {what}, car obsolète',
+    'lost track of, and will retry, {what}': '[a] perdu la trace de {what}, nouvel essai prévu',
+    'Answered': 'Réponse donnée',
+    'Answer saved, not resumed': 'Réponse enregistrée, non reprise',
+    'Answer not confirmed': 'Réponse non confirmée',
+    'Discard not finished': 'Mise à l’écart non terminée',
+    'Park not finished': 'Mise en attente non terminée',
+    'Proposed': 'Proposé',
+    'Approved': 'Approuvé',
+    'Rejected': 'Refusé',
+    'Expired': 'Expiré',
+    'Replaced': 'Remplacé',
+    'Turned down': 'Rejeté',
+    'Failed': 'Échec',
+    'Waiting': 'En attente',
+    'Stopped: out of date': 'Arrêté : obsolète',
+    'Lost track, will retry': 'Trace perdue, nouvel essai',
+    'Created': 'Créé',
+    'Updated': 'Mis à jour',
+    'Taken in': 'Pris en compte',
+    'Linked': 'Lié',
+    'Mission created': 'Mission créée',
+    'In Trash': 'À la corbeille',
+    'Restored': 'Restauré',
+    'Deleted': 'Supprimé',
+    'Handed over': 'Transféré',
+    'Nudged': 'Relancé',
+    'Restarted': 'Redémarré',
+    'Taken back': 'Récupéré',
+    'Not paused: it is running': 'Non mise en pause : en cours',
+    'Made a mission': 'Mission créée',
+    'Confirmed': 'Confirmé',
+    'Set up': 'Configuré',
+    'Removed': 'Supprimé',
+    'Face ID on': 'Face ID activé',
+    'Face ID off': 'Face ID désactivé',
+    'Refused': 'Refusé',
+    'Sent': 'Envoyé',
+    'Not sent': 'Non envoyé',
+    'Turned on': 'Activé',
+    'Turned off': 'Désactivé',
+    'Not changed': 'Non modifié',
+    'Not staged': 'Non préparé',
+    'resumed': 'a repris',
+    'failed': 'échec',
+    'About the status timeline': 'À propos de la chronologie des statuts',
+    'The newest {shown} of {n} task events on this profile\'s runs timeline. The whole history is on Runs.': 'Le plus récent {shown} sur {n} événement de tâche dans la chronologie des exécutions de ce profil. Tout l’historique se trouve dans Exécutions. || Les {shown} plus récents sur {n} événements de tâche dans la chronologie des exécutions de ce profil. Tout l’historique se trouve dans Exécutions.',
+    'About recent missions': 'À propos des missions récentes',
+    'The newest {shown} of {n} mission roots the board holds for this profile. A task the board files under another is drawn on its mission, and the whole board is on Missions.': 'La plus récente {shown} sur {n} mission racine que le tableau contient pour ce profil. Une tâche que le tableau classe sous une autre est affichée sur sa mission, et tout le tableau se trouve dans Missions. || Les {shown} plus récentes sur {n} missions racines que le tableau contient pour ce profil. Une tâche que le tableau classe sous une autre est affichée sur sa mission, et tout le tableau se trouve dans Missions.',
+    'The board answered and holds no task of this profile\'s that no other task is filed under.': 'Le tableau a répondu et ne contient aucune tâche de ce profil qui ne soit pas déjà classée sous une autre.',
+    '{n} are turned off, drawn first.': '{n} est désactivée et affichée en premier. || {n} sont désactivées et affichées en premier.',
+    'none is turned off.': 'aucune n’est désactivée.',
+    'Showing the first {shown} of {n} skills Hermes lists for this profile: {agent} made by an agent, {hub} from the hub, {bundled} bundled with Hermes; {off}': 'Les {shown} premières sur {n} compétence que Hermes liste pour ce profil : {agent} créées par un agent, {hub} issues du hub, {bundled} livrées avec Hermes ; {off} || Les {shown} premières sur {n} compétences que Hermes liste pour ce profil : {agent} créées par un agent, {hub} issues du hub, {bundled} livrées avec Hermes ; {off}',
+    'All {n} skills Hermes lists for this profile: {agent} made by an agent, {hub} from the hub, {bundled} bundled with Hermes; {off}': 'Toutes les {n} compétence que Hermes liste pour ce profil : {agent} créées par un agent, {hub} issues du hub, {bundled} livrées avec Hermes ; {off} || Toutes les {n} compétences que Hermes liste pour ce profil : {agent} créées par un agent, {hub} issues du hub, {bundled} livrées avec Hermes ; {off}',
+    'About these skills': 'À propos de ces compétences',
+    'The skills this profile can load, not a claim about what it is expert in.': 'Les compétences que ce profil peut charger, pas une affirmation sur ce dont il est expert.',
+    'About this activity': 'À propos de cette activité',
+    'The newest {shown} of {n} audit events the trail attributes to this profile: the row names it as the actor, or the item it acted on is its own task or staged decision. The whole trail is on Activity.': 'Le plus récent {shown} sur {n} événement d’audit que la piste attribue à ce profil : la ligne le nomme comme acteur, ou l’élément concerné est sa propre tâche ou sa propre décision préparée. Toute la piste se trouve dans Activité. || Les {shown} plus récents sur {n} événements d’audit que la piste attribue à ce profil : la ligne le nomme comme acteur, ou l’élément concerné est sa propre tâche ou sa propre décision préparée. Toute la piste se trouve dans Activité.',
+    'Chat with {name}': 'Discuter avec {name}',
+    'Marked high with no reason given, shown as normal.': 'Marquée haute sans raison indiquée, affichée comme normale.'
   }
 }
 // w('English', {slot: value}, 'singular English for a count of one'): the console's text in this page's language, English being the key.
@@ -1800,12 +2600,13 @@ async function squad(key) {
   // /me and the address are not waited for: a slow one updates the page on arrival.
   const who = m => (m && m.status === 'fulfilled' && isObj(m.value) && typeof m.value.role === 'string' ? m.value.owner !== true && m.value.role !== 'admin' : null)
   const link = a => (a && a.status === 'fulfilled' ? urlOf(a.value) : null)
+  const named = m => (m && m.status === 'fulfilled' && isObj(m.value) ? text(m.value.display_name).trim().slice(0, MAX_LABEL) : '')
   let me = null
   let ad = null
   let done = false
   const later = () => {
     if (done && queryClient && queryClient.setQueryData) {
-      queryClient.setQueryData(key, old => (isObj(old) && old.owner && !old.signedOut ? { ...old, colleague: who(me), url: link(ad) } : old))
+      queryClient.setQueryData(key, old => (isObj(old) && old.owner && !old.signedOut ? { ...old, colleague: who(me), me: named(me), url: link(ad) } : old))
     }
   }
 
@@ -1887,6 +2688,7 @@ async function squad(key) {
     owner: true,
     // true = not owner or admin; null = not read (yet): neutral wording.
     colleague: who(me),
+    me: named(me),
     people,
     more: Math.max(0, all.length - people.length),
     active: boards ? null : all.filter(p => state(p) === 'working').length,
@@ -3223,6 +4025,12 @@ const officeHash = s => {
 
 // GET /roster (who is on what), /kanban/boards (a room per project), the pictures and the console address. A 403 is owner only, a 401 drops what was shown,
 // a roster that is not a list throws: it is never "no agents".
+const openCounts = w => {
+  const by = isObj(w) && w.available !== false && isObj(w.by_status) ? w.by_status : null
+  const n = k => Math.max(0, Number(by[k]) || 0)
+
+  return by ? { queued: n('triage') + n('todo') + n('scheduled') + n('ready'), blocked: n('blocked') } : { queued: null, blocked: null }
+}
 async function officeRead(scope) {
   const ask = p => (typeof p === 'string' ? get(p) : p).then(v => ({ v }), e => ({ e }))
   const [rs, bs, cr, ad, md] = await Promise.all([ask(rosterOnce(scope, 'office')), ask('/kanban/boards'), crew().catch(() => ({ looks: new Map(), faces: FACES })), addr(), modelsRead()])
@@ -3261,7 +4069,6 @@ async function officeRead(scope) {
       who: officeLabel(look.label, p.display_name, p.name),
       full: text(p.display_name).slice(0, MAX_LABEL),
       role: look.role || '',
-      lead: p.is_default === true,
       gw: gatewayWord(p.gateway), // agent-cards (M607)
       model: md ? md.get(p.name) || {} : null, // null: the host's list was not read, so no Model line
       sess: sessionOf(p.last_activity),
@@ -3270,7 +4077,9 @@ async function officeRead(scope) {
       title: (state === 'none' || state === 'unknown' ? '' : text(task && task.title) || text(l.line)).slice(0, MAX_TITLE),
       board: text(isObj(task && task.board) ? task.board.slug : '').slice(0, 100),
       taskId: text(task && task.id).slice(0, 100),
-      open: work
+      open: work,
+      ...openCounts(p.open_work),
+      activeAt: isObj(p.last_activity) && p.last_activity.available === true ? stamp(p.last_activity.at) : 0
     }
   })
   const rooms = []
@@ -3293,9 +4102,7 @@ async function officeRead(scope) {
   const defaults = all.filter(p => isObj(p) && p.is_default === true)
   const lead = defaults.length === 1 ? { key: defaults[0].name, who: officeLabel((cr.looks.get(defaults[0].name) || {}).label, defaults[0].display_name, defaults[0].name) } : null
 
-  for (const q of people) q.lead = Boolean(lead) && q.key === lead.key // the badge follows the same rule
-
-  return { owner: true, people, lead, more: all.length - people.length, rooms, byBoard, boards, roomsRead: !bs.e, faces: fc, url: ad, at: Date.now() / 1000 }
+  return { owner: true, people, lead, manyLeads: defaults.length > 1, more: all.length - people.length, rooms, byBoard, boards, roomsRead: !bs.e, faces: fc, url: ad, at: Date.now() / 1000 }
 }
 
 // The snapshot Habblaud's office draws, as the console builds it: a room for the team and one per project, a character per agent in the room of the project its
@@ -3428,42 +4235,14 @@ function OfficeCanvas({ d, t, onOpen }) {
     h('div', { style: officeTools }, tool(t.officeZoomOut, zoom(1 / 1.25), 'out'), tool(t.officeZoomIn, zoom(1.25), 'in'), tool(t.officeFit, () => box.inst && box.inst.overview(), 'fit')))
 }
 
-// One card per agent: picture, short name (the lead marked, its open cards counted by the name), role, what it is on, its state, and for a resting agent its last
-// recorded activity. It opens the agent in Mission Control when the console's address is known, and says to open the browser when it is not.
-function OfficeCard({ p, t, url, face, boards, say, boss, leads, act = {} }) {
-  const word = stateWord(t, p.state, boards)
-  const count = p.open ? t.officeOpen(p.open) : ''
-  const last = p.last ? t.officeLast(p.last.what, p.last.at > 0 ? ago(t, p.last.at).replace(/ /g, '\u00a0') : '') : ''
-  const w = t.w
-  const inner = h('span', { style: { display: 'flex', gap: '0.65rem', alignItems: 'flex-start', minWidth: 0, width: '100%' } },
-    h(Face, { who: p.key, name: p.who, src: face }),
-    h('span', { style: flex('0.15rem', { flex: 1 }) },
-      h('span', { style: { display: 'flex', gap: '0.4rem', alignItems: 'center', minWidth: 0 } },
-        h('span', { dir: 'auto', title: p.full && p.full !== p.who ? p.full : undefined, style: { ...wrap, fontWeight: 600 } }, p.who),
-        p.open ? h('span', { 'aria-label': count, title: count, style: { ...chip, ...muted, padding: '0 0.4rem', fontSize: '0.7rem' } }, String(p.open)) : null),
-      p.role ? h('span', { dir: 'auto', style: { ...wrap, ...muted, fontSize: '0.75rem' } }, p.role) : null,
-      leads ? h('span', { style: { ...muted, fontSize: '0.75rem' } }, t.leadsN(leads)) : null,
-      boss ? h('span', { dir: 'auto', style: { ...wrap, ...muted, fontSize: '0.75rem' } }, `${w('Reports to')} ${boss}`) : null,
-      p.title ? h('span', { dir: 'auto', style: { ...wrap, fontSize: '0.875rem' } }, p.title) : null,
-      last ? h('span', { dir: 'auto', style: { ...wrap, ...muted, fontSize: '0.8125rem' } }, last) : null,
-      h('span', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.2rem' } },
-        h('span', { style: { ...chip, color: PRIMARY, background: tint(stateTone(p.state, boards), 18) } }, word),
-        p.gw && p.state !== 'stopped' ? h('span', { style: { ...chip, color: PRIMARY, background: tint(p.gw === 'running' ? GREEN : RED, 14) } }, w(p.gw === 'running' ? 'Gateway running' : 'Gateway stopped')) : null,
-        p.lead ? h('span', { style: { ...chip, ...muted } }, t.sLead) : null)))
-  const press = url ? null : h('button', { type: 'button', 'aria-label': t.officeOpenAgent(p.who), style: { background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', color: 'inherit', textAlign: 'start', cursor: 'pointer', minWidth: 0, width: '100%' }, ...ring, onClick: say }, inner)
-
-  return h('li', { style: { ...line, padding: '0.75rem', listStyle: 'none', minWidth: 0, background: CARD, ...flex('0.6rem') } },
-    press || asLink(inner, url, t.officeOpenAgent(p.who), { display: 'flex', width: '100%' }),
-    p.model ? h('p', { dir: 'auto', style: { ...wrap, ...muted, margin: 0, fontSize: '0.78rem' } }, `${w('Model')}: `, h('span', { style: { color: PRIMARY } }, p.model.model ? (p.model.provider ? w('{model} via {provider}', p.model) : p.model.model) : w('Not reported by Hermes'))) : null,
-    cardButtons(p, t, act))
-}
-
 // The squad page's office part (the page calls it when the office read answered): the count, the canvas, one card per agent and the credit.
-function OfficeSection({ d, t, stale }) {
+function OfficeSection({ d, t, stale, me }) {
   const [said, setSaid] = useState({ say: false })
   const waiting = d.people.filter(p => p.state === 'waiting').length
   const say = () => setSaid({ say: true })
   const open = id => {
+    if (typeof host.navigate === 'function') return openAgent(id)() // the agent view is this page's own; back returns here
+
     const go = goTo(agentUrl(d.url, id))
 
     if (go) go()
@@ -3478,8 +4257,7 @@ function OfficeSection({ d, t, stale }) {
     stale ? h('p', { role: 'status', style: warn }, t.stale) : null,
     h(OfficeCanvas, { d, t, onOpen: open }),
     said.say && !d.url ? h('p', { role: 'status', style: warn }, t.officeNoAddr) : null,
-    h('ul', { style: { ...ul, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 16rem), 1fr))', gap: '0.5rem' } },
-      d.people.map(p => h(OfficeCard, { key: p.key, p, t, url: agentUrl(d.url, p.key), face: d.faces && d.faces.get ? d.faces.get(p.key) : undefined, boards: d.boards, say, ...orgOf(d, p), act: cardActs(p, () => open(p.key)) }))),
+    h(SquadChart, { d, t, me, say, open }),
     d.more ? h('p', { style: muted }, t.more(d.more)) : null,
     h('p', { style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.officeCredit, asLink('Habblaud', 'https://github.com/marmottajr/habblaud', 'Habblaud', { textDecoration: 'underline' }), t.officeCredit2))
 }
@@ -3556,7 +4334,7 @@ const stateWord = (t, state, boards) => {
 }
 // <<< parity-squad
 
-// >>> agent-cards (M607): the console's org chart and "Each agent" card, folded into the squad page's own cards. The one new read is the app's own door,
+// >>> agent-cards (M607): the console's org chart and per-agent card, folded into the squad page's own cards. The one new read is the app's own door,
 // `host.request('profiles.list')`, for each agent's model (neither /roster nor /profiles has it); missing or failed means no Model line. No console route is added.
 // The lead is the roster row with is_default and everyone else works under it (the console's rule); with no lead known there is no "Reports to" line.
 const modelsRead = () => {
@@ -3579,11 +4357,6 @@ const modelsRead = () => {
 const gatewayWord = g => (isObj(g) && g.available !== false ? (g.running === false ? 'stopped' : g.running === true ? 'running' : '') : '')
 // The newest session's id, for "Open recent session" (no id, no button).
 const sessionOf = a => (isObj(a) && a.available === true ? text(a.session_id).slice(0, 200) : '')
-const orgOf = (d, p) => {
-  if (!d.lead) return {}
-
-  return p.key === d.lead.key ? { leads: d.people.length - 1 + d.more } : { boss: d.lead.who }
-}
 // Each button exists only if the app has its door; none types or sends anything.
 const cardActs = (p, view) => {
   const chat = typeof host.newChat === 'function'
@@ -3596,19 +4369,300 @@ const cardActs = (p, view) => {
     view
   }
 }
-function cardButtons(p, t, act) {
+// <<< agent-cards
+
+// >>> squad-chart (M616): the console's "Who reports to whom" (home.js SquadChart, the same rule: the one agent the roster marks default leads, everyone else works under it).
+// The boxes of the tree ARE the agent cards: state, model, gateway, queued and blocked cards (the roster's own open_work, no extra read), Chat and the rest.
+// "Show who asks whom" draws who made a card for whom in the last 30 days: ONE GET (/kanban/flow), only once it is switched on. Reads only.
+const YOU = '*you'
+const FLOW = { on: false, hot: '' }
+
+// The console counts them (the same read the web page draws): who made a card for whom in 30 days, a null name being the owner.
+async function flowRead() {
+  const a = await get('/kanban/flow')
+
+  if (!isObj(a) || !Array.isArray(a.links)) throw new Error('no links were answered')
+
+  return { links: a.links.filter(isObj), whole: a.complete !== false }
+}
+// Only the owner and the agents drawn above get a line; the console has already counted and ordered them.
+function flowPairs(links, agents) {
+  const end = v => (v === null ? YOU : agents.has(text(v)) ? text(v) : '')
+
+  return links.flatMap(k => {
+    const from = end(k.from)
+    const to = end(k.to)
+
+    return from && to && from !== to ? [{ key: JSON.stringify([from, to]), from, to, n: Math.floor(num(k.cards)) }] : []
+  })
+}
+// An arc from one box to another. In one row: over the two, kept low so it stays in the gap under the team's label. Lead and team: bottom edge to top
+// edge, leaving the upper box beside that label. Only the owner's own lines go round a side, past the lead's box.
+function flowPath(a, b, you) {
+  const ax = a.x + a.w / 2
+  const bx = b.x + b.w / 2
+  const lean = ax < bx ? 9 : -9 // the answer to an ask runs beside it, not on it
+
+  if (Math.abs(a.y - b.y) < 12) {
+    const up = a.y - Math.min(22 + Math.abs(bx - ax) * 0.09, 52) - (lean > 0 ? 0 : 12)
+
+    return `M ${ax + lean} ${a.y} Q ${(ax + bx) / 2} ${up} ${bx - lean} ${b.y}`
+  }
+
+  const down = a.y < b.y
+
+  if (you) {
+    const out = lean > 0 ? 1 : -1
+    const side = ax + out * Math.min(a.w / 2, 70)
+    const y = a.y + a.h / 2
+    const end = down ? b.y : b.y + b.h
+
+    // two tiers apart (you and the team): out of the side and then down
+    if (Math.abs(a.y - b.y) > 200) {
+      const far = ax + out * 230 // past the lead's box (15rem, in the middle)
+
+      return Math.abs(bx - ax) < 170 ? `M ${side} ${y} C ${far} ${y} ${far} ${end - 60} ${bx} ${end}` : `M ${side} ${y} Q ${bx} ${y} ${bx} ${end}`
+    }
+
+    // you and the lead stand close: a loop out to the side, so it shows
+    return down ? `M ${side} ${y} C ${ax + 150} ${y} ${bx + 80} ${end - 50} ${bx + 80} ${end}`
+      : `M ${ax - 80} ${a.y} C ${ax - 80} ${a.y - 50} ${bx - 150} ${b.y + b.h / 2} ${bx - Math.min(b.w / 2, 70)} ${b.y + b.h / 2}`
+  }
+
+  const [top, low] = down ? [a, b] : [b, a]
+  const tx = top.x + top.w / 2
+  const x = tx + (low.x + low.w / 2 < tx ? -1 : 1) * (Math.min(top.w * 0.42, 100) - (down ? 0 : 14))
+  const y = top.y + top.h
+  const mid = (y + low.y) / 2
+  const fx = low.x + low.w / 2 + lean
+
+  return down ? `M ${x} ${y} C ${x} ${mid} ${fx} ${mid} ${fx} ${low.y}` : `M ${fx} ${low.y} C ${fx} ${mid} ${x} ${mid} ${x} ${y}`
+}
+// The lines lie over the tree and take no press. A narrow page draws none: the list under the tree says the same.
+// The arrowhead, turned the way the curve arrives (from its control point to its end).
+const flowTip = d => {
+  const [cx, cy, x, y] = d.split(/[^-\d.]+/).filter(Boolean).slice(-4).map(Number)
+  const a = Math.atan2(y - cy, x - cx)
+  const corner = turn => `${(x - 8 * Math.cos(a + turn)).toFixed(1)} ${(y - 8 * Math.sin(a + turn)).toFixed(1)}`
+
+  return `M ${x} ${y} L ${corner(0.45)} L ${corner(-0.45)} Z`
+}
+
+function FlowLines({ box, pairs }) {
+  const [drawn, setDrawn] = useState([])
+  const sig = pairs.map(p => `${p.key}${p.n}`).join()
+
+  useEffect(() => {
+    const measure = () => {
+      const root = box.root
+
+      if (!root || typeof root.getBoundingClientRect !== 'function') return
+
+      const o = root.getBoundingClientRect()
+      const at = key => {
+        const el = box.els.get(key)
+
+        if (!el) return null
+
+        const r = el.getBoundingClientRect()
+
+        return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }
+      }
+
+      setDrawn(o.width < 600 ? [] : pairs.flatMap(p => (at(p.from) && at(p.to) ? [{ ...p, d: flowPath(at(p.from), at(p.to), p.from === YOU || p.to === YOU) }] : [])))
+    }
+
+    measure()
+
+    if (typeof ResizeObserver !== 'function' || !box.root) return undefined
+
+    const seen = new ResizeObserver(measure)
+
+    seen.observe(box.root)
+
+    return () => seen.disconnect()
+  }, [sig])
+
+  if (!drawn.length) return null
+
+  return h('svg', { 'aria-hidden': 'true', 'data-flow': '1', style: { position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none', color: PRIMARY } },
+    drawn.flatMap(p => {
+      const opacity = !FLOW.hot ? 0.6 : p.from === FLOW.hot || p.to === FLOW.hot ? 1 : 0.08
+
+      return [
+        h('path', { key: p.key, d: p.d, fill: 'none', stroke: 'currentColor', strokeWidth: 1 + Math.min(p.n, 8) * 0.3, opacity }),
+        h('path', { key: `${p.key}>`, d: flowTip(p.d), fill: 'currentColor', opacity })
+      ]
+    }))
+}
+// What a box answers to for the lines: it is measured, and pointing at it (or tabbing or pressing into it) picks out its own.
+const flowNode = (box, key, redraw) => {
+  const hot = k => () => {
+    if (FLOW.on && FLOW.hot !== k) {
+      FLOW.hot = k
+      redraw()
+    }
+  }
+
+  return { 'data-agent': key, ref: el => { if (el) box.els.set(key, el); else box.els.delete(key) }, onMouseEnter: hot(key), onMouseLeave: hot(''), onFocus: hot(key), onBlur: hot(''), onClick: hot(key) }
+}
+// One agent's box. Pressing the picture and name opens the agent's page; Chat is out, the three rarer ones are behind "…".
+function OrgCard({ p, t, url, face, boards, say, act, node }) {
   const w = t.w
-  const tap = { ...button, minHeight: tapMin('2.1rem'), padding: '0 0.7rem', fontSize: '0.8rem' }
-  const kids = [
-    btn(w('Chat'), act.chat, 'chat', { ...tap, fontWeight: 600 }),
+  const count = p.open ? t.officeOpen(p.open) : ''
+  const small = { ...wrap, ...muted, margin: 0, fontSize: '0.72rem' }
+  const tap = { ...button, minHeight: tapMin('2rem'), padding: '0 0.6rem', fontSize: '0.78rem' }
+  const inner = h('span', { style: flex('0.2rem', { alignItems: 'center', textAlign: 'center', minWidth: 0, width: '100%' }) },
+    h(Face, { who: p.key, name: p.who, src: face, size: '3.25rem' }),
+    h('span', { style: { display: 'flex', gap: '0.3rem', alignItems: 'center', justifyContent: 'center', minWidth: 0, maxWidth: '100%' } },
+      h('span', { dir: 'auto', title: p.full && p.full !== p.who ? p.full : undefined, style: { ...wrap, fontWeight: 600 } }, p.who),
+      p.open ? h('span', { 'aria-label': count, title: count, style: { ...muted, fontSize: '0.72rem' } }, String(p.open)) : null),
+    p.role ? h('span', { dir: 'auto', style: small }, p.role) : null,
+    h('span', { style: { ...chip, color: PRIMARY, background: tint(stateTone(p.state, boards), 18) } }, stateWord(t, p.state, boards)),
+    p.gw && p.state !== 'stopped' ? h('span', { style: { ...chip, color: PRIMARY, background: tint(p.gw === 'running' ? GREEN : RED, 14) } }, w(p.gw === 'running' ? 'Gateway running' : 'Gateway stopped')) : null,
+    p.queued === null ? null : h('span', { style: { ...small, color: p.blocked ? PRIMARY : T3, fontWeight: p.blocked ? 600 : 400 } }, t.chartCounts(p.queued, p.blocked)),
+    p.title ? h('span', { dir: 'auto', style: { ...wrap, fontSize: '0.8rem' } }, p.title) : null,
+    p.last ? h('span', { dir: 'auto', style: small }, t.officeLast(p.last.what, p.last.at > 0 ? ago(t, p.last.at).replace(/ /g, '\u00a0') : '')) : p.activeAt ? h('span', { style: small }, t.chartActive(ago(t, p.activeAt))) : null)
+  // The agent view is this page's own (AgentPage). Only an app that cannot navigate falls back to the browser link or the note.
+  const here = typeof act.view === 'function' && typeof host.navigate === 'function'
+  const open = t.officeOpenAgent(p.who)
+  const press = url && !here ? asLink(inner, url, open, { display: 'flex', width: '100%' }) : h('button', { type: 'button', 'aria-label': open, style: { background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', minWidth: 0, width: '100%' }, ...ring, onClick: here ? act.view : say }, inner)
+  const rest = [
     btn(w('Open recent session'), act.session, 'sess', tap),
-    btn(w('New mission for {name}', { name: p.who }), act.mission, 'mission', { ...tap, flex: '1 1 100%' }),
-    btn(w('Open agent view'), act.view, 'view', { ...tap, flex: '1 1 100%', border: 0, background: 'none', color: 'var(--ui-text-secondary)' })
+    btn(w('New mission for {name}', { name: p.who }), act.mission, 'mission', tap),
+    btn(w('Open agent view'), act.view, 'view', tap)
   ].filter(Boolean)
 
-  return kids.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: 'auto' } }, ...kids) : null
+  return h('li', { ...node, style: { ...line, padding: '0.7rem 0.6rem', listStyle: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', background: CARD, ...flex('0.45rem') } },
+    press,
+    p.model ? h('p', { dir: 'auto', title: w('Model'), style: { ...small, textAlign: 'center' } }, `${w('Model')}: ${p.model.model ? (p.model.provider ? w('{model} via {provider}', p.model) : p.model.model) : w('Not reported by Hermes')}`) : null,
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: 'auto' } },
+      btn(w('Chat'), act.chat, 'chat', { ...tap, flex: 1, fontWeight: 600 }),
+      // open, it takes its own row (so Chat is not stretched beside it); Escape closes it
+      rest.length ? h('details', {
+        key: 'more', style: { minWidth: tapMin('2rem') },
+        onToggle: e => { e.currentTarget.style.flexBasis = e.currentTarget.open ? '100%' : '' },
+        onKeyUp: e => {
+          if (e.key !== 'Escape' || !e.currentTarget.open) return
+          e.preventDefault()
+          e.stopPropagation()
+          e.currentTarget.open = false
+          e.currentTarget.firstChild.focus()
+        }
+      },
+        h('summary', { 'aria-label': t.chartMore(p.who), title: t.chartMore(p.who), style: { ...tap, display: 'flex', alignItems: 'center', justifyContent: 'center', listStyle: 'none' } }, '…'),
+        h('div', { style: flex('0.3rem', { paddingTop: '0.3rem' }) }, ...rest)) : null))
 }
-// <<< agent-cards
+// Who reports to whom: you, the lead, and everyone who works under it. Two levels, as the console draws them (the roster knows no more).
+function SquadChart({ d, t, me, say, open }) {
+  const [box] = useState({ root: null, els: new Map() })
+  const [, setTick] = useState(0)
+  const redraw = () => setTick(n => n + 1)
+  const scope = useScope()
+  const q = useQuery({ queryKey: [ID, 'flow', scope], queryFn: flowRead, enabled: FLOW.on, staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+  const lead = d.lead && d.people.find(p => p.key === d.lead.key)
+  const team = d.people.filter(p => p !== lead)
+  const names = new Map([[YOU, me || t.w('You')], ...d.people.map(p => [p.key, p.who])])
+  const got = FLOW.on && q.data ? q.data : null
+  const pairs = got ? flowPairs(got.links, new Set(d.people.map(p => p.key))) : []
+  const card = p => h(OrgCard, { key: p.key, p, t, url: agentUrl(d.url, p.key), face: d.faces && d.faces.get ? d.faces.get(p.key) : undefined, boards: d.boards, say, act: cardActs(p, () => open(p.key)), node: flowNode(box, p.key, redraw) })
+  const stem = k => h('div', { key: k, 'aria-hidden': 'true', style: { width: 1, height: '1.1rem', background: 'var(--ui-stroke-primary, currentColor)', marginInline: 'auto' } })
+  const note = (words, style) => h('p', { key: 'fn', role: 'status', style: { ...(style || muted), margin: 0, fontSize: '0.82rem' } }, words)
+  // room above each row of the team for the arcs between its members
+  const gap = FLOW.on && !(typeof window === 'object' && window && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 640px)').matches) ? '2.5rem' : 0
+  // hiring and managing staff are the console's: two hand-offs, as on its own page
+  const staff = screenLink(d.url, '#/agents')
+  const hand = (words, mark) => asLink(`${mark}${words}`, staff, words, { ...button, fontSize: '0.8rem' })
+
+  return h('section', { 'aria-label': t.chartTitle, style: flex('0.6rem') },
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' } },
+      h('h2', { style: { fontSize: '1.15rem', fontWeight: 600, margin: 0, marginInlineEnd: 'auto' } }, t.chartTitle),
+      staff ? hand(t.w('Hire a team mate'), '+ ') : null,
+      staff ? hand(t.w('Manage your staff'), '') : null),
+    h('p', { style: { ...muted, margin: 0, fontSize: '0.875rem' } }, t.chartIntro),
+    h('div', { ref: el => { box.root = el }, style: { position: 'relative', ...flex('0') } },
+      h('div', { ...flowNode(box, YOU, redraw), style: flex('0.15rem', { alignItems: 'center', alignSelf: 'center', textAlign: 'center' }) },
+        h(Face, { who: YOU, name: names.get(YOU), size: '3rem' }),
+        h('strong', { dir: 'auto', style: wrap }, names.get(YOU)),
+        h('span', { style: { ...muted, fontSize: '0.75rem' } }, me ? t.chartYou : t.chartOnly)),
+      lead ? stem('s1') : null,
+      lead ? h('ul', { key: 'lead', 'aria-label': t.chartLeads, style: { ...ul, width: 'min(100%, 15rem)', marginInline: 'auto', display: 'flex' } }, card(lead)) : null,
+      team.length ? stem('s2') : null,
+      team.length ? h('div', { key: 'team', style: { ...line, padding: '0.5rem', ...flex('0.45rem'), background: PANEL } },
+        h('p', { dir: 'auto', style: { ...muted, ...wrap, margin: 0, textAlign: 'center', fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' } }, lead ? t.chartUnder(lead.who) : d.lead ? t.chartUnder(d.lead.who) : d.manyLeads ? t.chartMany : t.chartNone),
+        h('ul', { style: { ...ul, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr))', gap: '0.5rem', paddingTop: gap, rowGap: gap || undefined } }, team.map(card))) : null,
+      FLOW.on ? h(FlowLines, { key: 'lines', box, pairs }) : null),
+    h('button', { type: 'button', 'aria-pressed': FLOW.on ? 'true' : 'false', style: { ...button, alignSelf: 'flex-start', minHeight: tapMin('2.1rem'), ...(FLOW.on ? { borderColor: PRIMARY, fontWeight: 700 } : null) }, ...ring, onClick: () => { FLOW.on = !FLOW.on; FLOW.hot = ''; redraw() } }, t.flowToggle),
+    FLOW.on ? h('div', { key: 'flow', style: flex('0.3rem') },
+      h('h3', { style: sectionLabel }, t.flowHead),
+      q.isError ? note(t.flowFailed, warn) : !got ? note(t.flowReading) : !pairs.length ? note(t.flowNone) : h('ul', { key: 'fl', style: ul }, pairs.map(p => h('li', { key: p.key, dir: 'auto', style: { ...wrap, listStyle: 'none', fontSize: '0.85rem', fontWeight: p.from === FLOW.hot || p.to === FLOW.hot ? 700 : 400 } }, t.flowLine(names.get(p.from), names.get(p.to), p.n)))),
+      got && !got.whole ? note(t.flowPartial, warn) : null) : null)
+}
+const CHART_WORDS = {
+  en: {
+    chartTitle: 'Who reports to whom',
+    chartIntro: 'Your squad as Hermes runs it, and what each agent is on now.',
+    chartYou: 'You · the only human',
+    chartOnly: 'The only human',
+    chartLeads: 'Leads the squad',
+    chartUnder: n => `Working under ${n}`,
+    chartMany: 'Hermes names more than one main agent, so the squad is drawn under you',
+    chartNone: 'Hermes named no main agent, so the squad is drawn under you',
+    chartCounts: (q, b) => `${q} queued · ${b} blocked`,
+    chartActive: when => `Last active ${when}`,
+    chartMore: n => `More for ${n}`,
+    flowToggle: 'Show who asks whom',
+    flowHead: 'Who asked whom, last 30 days',
+    flowLine: (a, b, n) => `${a} → ${b}: ${n === 1 ? '1 card' : `${n} cards`}`,
+    flowNone: 'No work passed between agents in the last 30 days.',
+    flowReading: 'Reading the boards...',
+    flowFailed: 'The boards could not be read, so this is not shown.',
+    flowPartial: 'Some boards could not be read, so cards may be missing.'
+  },
+  nl: {
+    chartTitle: 'Wie aan wie rapporteert',
+    chartIntro: 'Je team zoals Hermes het draait, en waar elke agent nu mee bezig is.',
+    chartYou: 'Jij · de enige mens',
+    chartOnly: 'De enige mens',
+    chartLeads: 'Leidt het team',
+    chartUnder: n => `Werkt onder ${n}`,
+    chartMany: 'Hermes noemt meer dan één hoofdagent, dus het team is onder jou getekend',
+    chartNone: 'Hermes noemde geen hoofdagent, dus het team is onder jou getekend',
+    chartCounts: (q, b) => `${q} in de wacht · ${b} geblokkeerd`,
+    chartActive: when => `Laatst actief ${when}`,
+    chartMore: n => `Meer voor ${n}`,
+    flowToggle: 'Toon wie wie iets vraagt',
+    flowHead: 'Wie wie iets vroeg, laatste 30 dagen',
+    flowLine: (a, b, n) => `${a} → ${b}: ${n === 1 ? '1 kaart' : `${n} kaarten`}`,
+    flowNone: 'De laatste 30 dagen ging er geen werk tussen agenten over.',
+    flowReading: 'De borden worden gelezen...',
+    flowFailed: 'De borden konden niet worden gelezen, dus dit wordt niet getoond.',
+    flowPartial: 'Niet alle borden konden worden gelezen, dus er kunnen kaarten ontbreken.'
+  },
+  fr: {
+    chartTitle: 'Qui rend compte à qui',
+    chartIntro: 'Votre équipe telle que Hermes la dirige, et ce sur quoi chaque agent travaille maintenant.',
+    chartYou: 'Vous · le seul humain',
+    chartOnly: 'Le seul humain',
+    chartLeads: 'Dirige l’équipe',
+    chartUnder: n => `Travaille sous ${n}`,
+    chartMany: 'Hermes désigne plus d’un agent principal, donc l’équipe est dessinée sous vous',
+    chartNone: 'Hermes n’a désigné aucun agent principal, donc l’équipe est dessinée sous vous',
+    chartCounts: (q, b) => `${q} en file · ${b} bloquées`,
+    chartActive: when => `Dernière activité ${when}`,
+    chartMore: n => `Plus pour ${n}`,
+    flowToggle: 'Voir qui demande à qui',
+    flowHead: 'Qui a demandé à qui, 30 derniers jours',
+    flowLine: (a, b, n) => `${a} → ${b} : ${n === 1 ? '1 carte' : `${n} cartes`}`,
+    flowNone: 'Aucun travail n’est passé entre agents ces 30 derniers jours.',
+    flowReading: 'Lecture des tableaux...',
+    flowFailed: 'Les tableaux n’ont pas pu être lus : ceci n’est pas affiché.',
+    flowPartial: 'Des tableaux sont illisibles : des cartes peuvent manquer.'
+  }
+}
+
+for (const k of ['en', 'nl', 'fr']) Object.assign(STRINGS[k], CHART_WORDS[k])
+// <<< squad-chart
 
 function SquadPage() {
   const t = useLang()
@@ -3636,7 +4690,7 @@ function SquadPage() {
     if (d.partial) calm('squadPartial', warn)
     else if (q.isError) calm('stale', warn)
 
-    if (od) body.push(h(OfficeSection, { key: 'o', d: od, t, stale: !!o.isError && !q.isError })) // a failed refresh keeps the last answer drawn, and says so
+    if (od) body.push(h(OfficeSection, { key: 'o', d: od, t, me: d.me, stale: !!o.isError && !q.isError })) // a failed refresh keeps the last answer drawn, and says so
 
     if (d.people.length) {
       if (!od) list('p', d.people.map(p => ({ ...p, title: p.title || word[p.state], sub: p.title ? word[p.state] : '' })))
@@ -4540,8 +5594,8 @@ function OverviewPage() {
 
 // >>> board-actions (M595): every write of the Projects board is in this block (the answer block above holds the only other).
 // Each write is the console's own route with the owner's normal sign-in, sent once, after one deliberate click: never from page load, never from a timer, never again
-// by itself. The console decides; its refusal is shown as it is. What the console gates behind the passkey (a card out of Triage, Scheduled, Blocked or Done, handing over
-// a blocked card, a comment that starts with UNBLOCK:) is never tried here: that control is "Open in the console".
+// by itself. The console decides; its refusal is shown as it is. A comment that starts with UNBLOCK: is behind the passkey and is never tried here: it is "Open in the console".
+// Moving a card out of Triage, Scheduled, Blocked or Done, and handing over a blocked one, needs no passkey (M614): the console counts, logs and announces each.
 const BA_LIMIT = 30000
 const MAX_COMMENT = 5000
 const MAX_CARD_TEXT = 20000
@@ -4570,17 +5624,17 @@ const ALLOWED_WRITES = new Set([
   'DELETE /kanban/tasks/{id}',
   'POST /projects/{ref}/edits'
 ])
-// The console's own card moves (board.js CARD_CONTROLS) and the ones it gates: a card that waits on you (Triage, Scheduled, Blocked) or is Done is resumed with the passkey.
+// The console's own card moves (board.js CARD_CONTROLS).
 const BLOCKING = { id: 'block', to: 'blocked', sure: true }
 const MOVES = {
-  triage: [{ id: 'promote', to: 'todo', gated: true }],
+  triage: [{ id: 'promote', to: 'todo' }],
   todo: [{ id: 'ready', to: 'ready' }],
-  scheduled: [{ id: 'resume', to: 'ready', gated: true }],
+  scheduled: [{ id: 'resume', to: 'ready' }],
   ready: [BLOCKING, { id: 'review', to: 'review' }],
   running: [BLOCKING, { id: 'review', to: 'review' }],
   review: [{ id: 'complete', to: 'done' }, { id: 'changes', to: 'ready' }],
-  blocked: [{ id: 'resume', to: 'ready', gated: true }],
-  done: [{ id: 'reopen', to: 'ready', gated: true }]
+  blocked: [{ id: 'resume', to: 'ready' }],
+  done: [{ id: 'reopen', to: 'ready' }]
 }
 // What the board page keeps for the writes (memory only): the open menu and its step, the one hold, the one write in flight, the optimistic changes, the last result.
 const ba = { gen: 0, scope: undefined, menu: '', sub: null, flow: null, timer: null, busy: false, opt: new Map(), note: null, drafts: new Map(), reads: new Map(), prev: null, create: null, drag: null, over: '', seq: 0, wid: 0, ref: undefined, tog: new Map() }
@@ -4611,13 +5665,14 @@ const baKind = err => {
   const said = String((isObj(err) && err.message) || err || '')
 
   if (/passkey_required|unblock_comment_refused/.test(said)) return 'needs'
+  if (/board_action_rate_limit/.test(said)) return 'board_action_rate_limit'
   if (code === 429) return 'limit'
   if (code === 403) return 'refused'
   if (!code || code > 499) return 'unsure'
 
   return 'fail'
 }
-const OPEN_KINDS = ['needs', 'refused', 'gated', 'children']
+const OPEN_KINDS = ['needs', 'refused', 'children']
 // The board is read again after a write. True when every board and card read on screen really advanced (a failed read leaves the old data and the old stamp: refetch never rejects).
 const reread = async () => {
   PB.fails = 0
@@ -4796,7 +5851,11 @@ const doMove = (c, m) => perform({ what: 'move', c, where: m.to, w: patchOf(c, m
 const startMove = (c, m) => {
   if (ba.busy || ba.flow) return
 
-  if (m.gated) return say(c, 'gated', 'move')
+  if (m.id === 'reopen') { // the question first, with what the console says it would do
+    ba.menu = ckey(c)
+
+    return goSub(c, 'reopen')()
+  }
 
   if (m.sure) {
     ba.menu = ckey(c)
@@ -4896,7 +5955,7 @@ function readCard(c) {
     tell()
   })
 }
-// ---- archive and delete: what it would do is read first (the console's own preview), then a confirm that shows the title, then eight seconds with an Undo.
+// ---- archive, delete and reopen: what it would do is read first (the console's own preview), then a confirm that shows the title, then eight seconds with an Undo.
 function readRemove(c, kind) {
   const k = ckey(c)
   const gen = ba.gen
@@ -4905,7 +5964,7 @@ function readRemove(c, kind) {
 
   ba.prev = { key: k, kind, state: 'reading' }
   tell()
-  get(`${taskPath(c)}/archive-preview${q ? `?${q}` : ''}`).then(a => {
+  get(kind === 'reopen' ? `${taskPath(c)}/reopen-preview${bq(c.board)}` : `${taskPath(c)}/archive-preview${q ? `?${q}` : ''}`).then(a => {
     if (gen !== ba.gen || !ba.prev || ba.prev.key !== k || ba.prev.kind !== kind) return
     if (!isObj(a)) throw new Error('the preview is not an answer')
 
@@ -4926,7 +5985,7 @@ const goSub = (c, sub) => redo(() => {
   ba.prev = null
 
   if (sub === 'edit' && (ba.reads.get(ckey(c)) || {}).state !== 'reading') readCard(c)
-  if (sub === 'archive' || sub === 'trash') readRemove(c, sub)
+  if (sub === 'archive' || sub === 'trash' || sub === 'reopen') readRemove(c, sub)
 })
 const fireRemove = f => {
   ba.sub = null
@@ -5099,17 +6158,14 @@ function CardTools({ c, t, w, d, fixed, part }) {
 
     body = [
       moves.length ? h('div', { key: 'mv', style: flex('0.3rem') }, h('span', { style: kicker }, t.baMoveTo),
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, moves.map(m => (m.gated
-          ? (url ? h('button', { key: m.id, type: 'button', style: tiny, ...ring, onClick: goTo(url) }, `${t.baMv[m.id]} · ${t.baInConsole}`) : h('span', { key: m.id, style: { ...muted, fontSize: '0.78rem' } }, t.baMv[m.id]))
-          : h('button', { key: m.id, type: 'button', disabled: off, style: tiny, ...ring, onClick: () => startMove(c, m) }, `${t.baMv[m.id]} → ${statusWord(w, m.to)}`)))),
-        moves.some(m => m.gated) ? h('span', { style: { ...muted, fontSize: '0.72rem' } }, t.baGated) : null) : null,
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, moves.map(m => h('button', { key: m.id, type: 'button', disabled: off, style: tiny, ...ring, onClick: () => startMove(c, m) }, `${t.baMv[m.id]} → ${statusWord(w, m.to)}`)))) : null,
       h('div', { key: 'rw', style: { display: 'flex', flexWrap: 'wrap', gap: '0.3rem' } }, rows.map(([id, label]) => h('button', { key: id, type: 'button', disabled: off, style: { ...tiny, ...(id === 'archive' || id === 'trash' ? { color: 'var(--ui-red, var(--ui-text-secondary))' } : null) }, ...ring, onClick: goSub(c, id) }, label))),
       h(CardExtras, { key: 'ex', c, t, w, url, fixed, off }),
       fixed ? null : consoleBtn() // parity-projects: the card page already has its own "Open in the console" above
     ]
   } else if (sub.kind === 'assign') {
     const list = [...new Set([...names.keys(), ...(c.who ? [c.who] : [])])]
-    const stop = c.status === 'running' ? t.baRunningNo : c.status === 'blocked' ? t.baBlockedNo : ''
+    const stop = c.status === 'running' ? t.baRunningNo : ''
 
     const canGo = !stop && !off && who !== c.who
 
@@ -5177,10 +6233,31 @@ function CardTools({ c, t, w, d, fixed, part }) {
   } else if (sub.kind === 'block') {
     body = [h(SubTitle, { key: 'st', c, t, text: t.baMv.block }),
       h('p', { key: 'q', dir: 'auto', style: { ...bold, ...wrap, fontSize: '0.85rem' } }, t.baConfirmBlock(title)),
-      h('p', { key: 'w', style: { ...muted, margin: 0, fontSize: '0.78rem' } }, t.baBlockWarn),
       h('div', { key: 'bt', style: { display: 'flex', gap: '0.4rem' } },
         h('button', { type: 'button', disabled: off, style: tiny, ...ring, onClick: () => { ba.sub = null; doMove(c, sub.m) } }, t.baMv.block),
         h('button', { type: 'button', style: tiny, ...ring, onClick: goSub(c, '') }, t.baCancel))]
+  } else if (sub.kind === 'reopen') {
+    const p = ba.prev && ba.prev.key === k && ba.prev.kind === 'reopen' ? ba.prev : { state: 'reading' }
+    const head = h(SubTitle, { key: 'st', c, t, text: t.baMv.reopen })
+
+    if (p.state === 'reading') body = [head, h('p', { key: 'rd', role: 'status', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, t.baPreviewReading)]
+    else if (p.state === 'failed') body = [head, failed(t, 'pf', 'baPreviewFailed', p.err, warn)]
+    else if (p.data.reopenable === false) body = [head, h('p', { key: 'no', role: 'status', dir: 'auto', style: { ...warn, ...wrap, fontSize: '0.8rem' } }, t.baRe.no(cut(text(p.data.reason), 200)))]
+    else {
+      const to = p.data.lands_in === 'todo' ? 'todo' : 'ready'
+      const rows = x => (Array.isArray(x) ? x.filter(isObj) : [])
+      const list = (key, items) => h('ul', { key, style: flex('0.2rem', { margin: 0, paddingInlineStart: '1.1rem', ...muted, fontSize: '0.78rem' }) }, items.map((x, i) => h('li', { key: i, dir: 'auto', style: wrap }, `${cut(text(x.title) || text(x.id), 200)} · ${statusWord(w, x.status)}${x.worker_stopped ? ` · ${t.baRe.stopped}` : ''}`)))
+      const gone = rows(p.data.demoted)
+
+      body = [head,
+        h('p', { key: 'q', dir: 'auto', style: { ...bold, ...wrap, fontSize: '0.85rem' } }, t.baRe[to](title)),
+        to === 'todo' ? list('op', rows(p.data.open_parents)) : null,
+        h('p', { key: 'bk', style: { ...(gone.length ? warn : muted), margin: 0, fontSize: '0.8rem' } }, gone.length ? t.baRe.back(gone.length) : t.baRe.none),
+        gone.length ? list('dm', gone) : null,
+        h('div', { key: 'bt', style: { display: 'flex', gap: '0.4rem' } },
+          h('button', { type: 'button', disabled: off, style: tiny, ...ring, onClick: () => { ba.sub = null; ba.prev = null; doMove(c, { to }) } }, t.baMv.reopen),
+          h('button', { type: 'button', style: tiny, ...ring, onClick: goSub(c, '') }, t.baCancel))]
+    }
   } else {
     // archive or delete
     const kind = sub.kind
@@ -6542,6 +7619,1047 @@ const paperCss = rows => {
   return rules.join('\n')
 }
 
+// >>> staff-manage (M617): the console's "Manage your staff" for the agent on this page, and its skill switches, without leaving the app.
+// The same routes and the same words as the console (staff.js, skills.js, memory_edit.js). Each write goes through stDoor, once, after a confirm (the two soul
+// routes after their own press), and the page then says what Hermes holds, never what was asked. A soul is only staged: approving it is the passkey's, on its ticket.
+const ST_WRITES = new Set([
+  'POST /skills/toggle',
+  'PUT /staff/{name}/description',
+  'POST /staff/{name}/describe',
+  'PUT /staff/{name}/model',
+  'PUT /staff/{name}/mcp/{server}',
+  'POST /memory/edit/preview',
+  'POST /memory/edit/propose'
+])
+const stRoute = (verb, path) => (dotted(path) ? `${verb} /refused` : `${verb} ${path.replace(/^\/staff\/[^/?]+\/mcp\/[^/?]+$/, '/staff/{name}/mcp/{server}').replace(/^\/staff\/[^/?]+\/(description|describe|model)$/, '/staff/{name}/$1')}`)
+const ST_LIMIT = 30000
+const ST_SLOW = 130000 // Hermes writes a description itself and takes about a minute; the console waits 120 s for it
+async function stDoor(verb, path, body, ms = ST_LIMIT) {
+  if (!ST_WRITES.has(stRoute(verb, path))) throw new Error('this page does not write there')
+
+  const o = { method: verb, timeoutMs: ms }
+
+  o.body = body
+
+  return within(CTX.rest(path, o), ms)
+}
+
+// A profile and the model list may take Hermes longer than the app's usual limit.
+const stGet = path => within(CTX.rest(path, { method: 'GET', timeoutMs: ST_SLOW }), ST_SLOW)
+const stPath = (profile, tail = '') => `/staff/${enc(profile)}${tail}`
+// Read a part of the agent page again: the app's cache takes a prefix of the query key.
+const stAgain = k => void (queryClient && queryClient.refetchQueries && queryClient.refetchQueries({ queryKey: [ID, 'ag', k] }))
+const stNote = (key, m) => (m ? h('p', { key, role: m.bad ? 'alert' : 'status', dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.82rem', ...(m.bad ? warn : muted) } }, m.text) : null)
+const stRow = (...kids) => h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' } }, ...kids)
+const stBtn = (label, onClick, k, off, extra) => h('button', { key: k, type: 'button', disabled: off, style: { ...button, flex: 'none', whiteSpace: 'nowrap', opacity: off ? 0.5 : 1, cursor: off ? 'default' : 'pointer' }, ...ring, ...extra, onClick: off ? undefined : onClick }, label)
+const stField = (extra) => ({ ...line, background: 'var(--ui-bg-editor, #fff)', color: PRIMARY, font: 'inherit', fontSize: '0.85rem', padding: '0.5rem', width: '100%', boxSizing: 'border-box', ...extra })
+
+// One write at a time for a part of the page: run(send) keeps it busy until the answer, and says what `send` returns, or the console's reason.
+function useWrite(t) {
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState(null)
+  const [live] = useState({ on: false })
+  const run = send => {
+    if (live.on) return undefined
+
+    live.on = true
+    setBusy(true)
+    setSaid(null)
+
+    return Promise.resolve()
+      .then(send)
+      .then(m => setSaid(m || null), err => setSaid({ bad: true, text: causeOf(t, err) }))
+      .then(() => {
+        live.on = false
+        setBusy(false)
+      })
+  }
+
+  return { busy, said, run, clear: () => setSaid(null) }
+}
+
+// The question before a write, with the write's own word on its button.
+const stAsk = (w, question, go, label, busy, cancel) => h('div', { role: 'group', 'aria-label': question, style: { ...line, padding: '0.6rem', ...flex('0.4rem') } },
+  h('p', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.85rem' } }, question),
+  stRow(stBtn(label, go, 'go', busy, { 'data-go': '1' }), stBtn(w('Cancel'), cancel, 'no', busy, { autoFocus: true })))
+
+// A name with its On or Off and the one button that turns it: a skill, or an MCP server.
+function StSwitch({ t, w, k, label, on, note, aria, ask, send, dim }) {
+  const [sure, setSure] = useState(false)
+  const x = useWrite(t)
+  const verb = on ? w('Turn off') : w('Turn on')
+
+  return h('li', { key: k, style: { listStyle: 'none', ...flex('0.25rem') } },
+    h('div', { style: { display: 'flex', gap: '0.6rem', alignItems: 'center', justifyContent: 'space-between' } },
+      h('span', { style: flex('0.1rem', { minWidth: 0 }) },
+        h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '0.85rem', opacity: dim ? 0.6 : 1 } }, label),
+        h('span', { style: { ...muted, fontSize: '0.75rem' } }, note)),
+      on === null || sure ? null : stBtn(verb, () => { x.clear(); setSure(true) }, 'sw', x.busy, { 'aria-label': aria })),
+    sure ? stAsk(w, ask, () => x.run(send).then(() => setSure(false)), verb, x.busy, () => setSure(false)) : null,
+    stNote('n', x.said))
+}
+
+// The console's own answer to a skill switch: what Hermes' list shows afterwards, not what was asked.
+const stSkill = (w, profile, who, name, on, done) => async () => {
+  const a = await stDoor('POST', '/skills/toggle', { profile, name, enabled: !on })
+  const after = isObj(a) ? a.enabled_after : null
+
+  if (done) done()
+  if (isObj(a) && a.applied) return { text: after ? w('{name} is on for {who} now. Hermes offers it from {who}\'s next conversation.', { name, who }) : w('{name} is off for {who} now. A conversation already running keeps it; the next one does not.', { name, who }) }
+  if (isObj(a) && a.read_back) return { bad: true, text: after ? w('Hermes kept {name} on for {who}: its list still shows it on after the change.', { name, who }) : w('Hermes kept {name} off for {who}: its list still shows it off after the change.', { name, who }) }
+
+  return { bad: true, text: w('The change was sent, but Hermes\' list could not be read back: {reason}', { reason: text(isObj(a) && a.read_back_reason) || w('no reason reported') }) }
+}
+// One skill of Hermes' list as a switch; a state Hermes did not report has no button.
+const stSkillRow = (t, w, profile, who, s, note, done, k) => {
+  const name = text(s.name)
+  const on = !name || typeof s.enabled !== 'boolean' ? null : s.enabled
+
+  return h(StSwitch, {
+    key: k, t, w, k, label: name || w('unnamed skill'), on, note, dim: on === false,
+    aria: on ? w('Turn off {name} for {who}', { name, who }) : w('Turn on {name} for {who}', { name, who }),
+    ask: on ? w('Turn off {name} for {who}? Hermes stops offering it to {who} from the next conversation; one already running keeps it. You can turn it on again here.', { name, who }) : w('Turn on {name} for {who}? Hermes offers it to {who} from the next conversation.', { name, who }),
+    send: stSkill(w, profile, who, name, on, done)
+  })
+}
+
+function StDescription({ t, w, profile, who, value }) {
+  const [held, setHeld] = useState(value)
+  const [v, setV] = useState(value)
+  const [sure, setSure] = useState(false)
+  const x = useWrite(t)
+  const changed = v !== held
+  const hold = s => {
+    setHeld(s)
+    setV(s)
+  }
+  const save = () => x.run(async () => {
+    const a = await stDoor('PUT', stPath(profile, '/description'), { description: v })
+
+    hold(text(a && a.description))
+
+    return { text: a && a.applied ? w('Saved.') : w('A different text was stored than was sent; this is what is stored now.') }
+  }).then(() => setSure(false))
+  const write = () => x.run(async () => {
+    const a = await stDoor('POST', stPath(profile, '/describe'), {}, ST_SLOW)
+
+    if (a && typeof a.description === 'string') hold(text(a.description))
+
+    return { text: a && a.applied ? w('A description was written and saved.') : w('No description was written: {why}. The description is as it was.', { why: text(a && a.reason) || w('no reason given') }) }
+  })
+  const what = w('Description').toLowerCase()
+
+  return agBox('st-d', w('Description'), [
+    h('textarea', { key: 't', dir: 'auto', rows: 4, maxLength: 2000, value: v, disabled: x.busy, 'aria-label': w('Description'), style: stField({ resize: 'vertical' }), onChange: e => { setV(e.target.value); x.clear() } }),
+    sure
+      ? stAsk(w, w('Replace {who}\'s {what} ({now} characters now, {after} after)? It applies from {who}\'s next conversation.', { who, what, now: held.length, after: v.length }), save, w('Save'), x.busy, () => setSure(false))
+      : h('div', { key: 'b' }, stRow(stBtn(w('Save'), () => setSure(true), 's', !changed || x.busy), changed ? stBtn(w('Undo changes'), () => setV(held), 'u', x.busy) : null, stBtn(w('Write one for me'), write, 'w', x.busy || changed))),
+    x.busy && !sure ? stNote('p', { text: w('Writing a description; this takes about a minute.') }) : null,
+    stNote('n', x.said)
+  ])
+}
+
+function StModel({ t, w, profile, who, held: first, options }) {
+  const [held, setHeld] = useState(first)
+  const [v, setV] = useState(first ? `${first.provider}\u0000${first.model}` : '')
+  const [sure, setSure] = useState(false)
+  const x = useWrite(t)
+  const [provider, model] = v.split('\u0000')
+  const changed = Boolean(model) && (!held || held.model !== model || held.provider !== provider)
+  const models = options && Array.isArray(options.models) ? options.models.filter(isObj) : null
+  const save = () => x.run(async () => {
+    const a = await stDoor('PUT', stPath(profile, '/model'), { provider, model })
+    const now = a && a.model ? { provider: text(a.provider), model: text(a.model) } : null
+
+    setHeld(now)
+    setV(now ? `${now.provider}\u0000${now.model}` : '')
+
+    return a && a.applied ? { text: w('Saved.') } : { bad: true, text: w('{who}\'s stored model is {model}.', { who, model: now ? now.model : w('none') }) }
+  }).then(() => setSure(false))
+  // The stored model stays listed even when its provider no longer offers it, so the box never shows another one.
+  const known = !held || Boolean(models && models.some(p => p.provider === held.provider && Array.isArray(p.models) && p.models.includes(held.model)))
+
+  return agBox('st-m', w('Model'), [
+    h('p', { key: 'now', dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.85rem' } }, held ? w('Now: {model} ({provider})', held) : w('Now: the default')),
+    models
+      ? h('select', { key: 's', value: v, disabled: x.busy, 'aria-label': w('Model'), style: stField(), onChange: e => { setV(e.target.value); setSure(false); x.clear() } },
+        h('option', { value: '' }, w('Choose a model')),
+        known ? null : h('option', { value: `${held.provider}\u0000${held.model}` }, held.model),
+        models.map(p => h('optgroup', { key: text(p.provider), label: p.authenticated ? text(p.name) : w('{name} (not signed in)', { name: text(p.name) }) },
+          (Array.isArray(p.models) ? p.models : []).map(m => h('option', { key: text(m), value: `${text(p.provider)}\u0000${text(m)}` }, text(m))))))
+      : options ? stNote('e', { bad: true, text: w('The model list could not be read.') }) : agText(w('Reading'), 'r'),
+    sure
+      ? stAsk(w, w('Change {who}\'s model from {from} to {to}? It applies from the next conversation.', { who, from: held ? held.model : w('the default'), to: model }), save, w('Save'), x.busy, () => setSure(false))
+      : stRow(stBtn(w('Save'), () => setSure(true), 's', !changed || x.busy)),
+    stNote('n', x.said)
+  ])
+}
+
+// The soul as the file holds it. An edit is previewed and then staged as an approval; nothing here writes the file.
+function StSoul({ t, w, profile, who, q }) {
+  const [v, setV] = useState(null)
+  const [seen, setSeen] = useState(null)
+  const [staged, setStaged] = useState('')
+  const [key] = useState({ v: '' })
+  const x = useWrite(t)
+  const a = isObj(q.data) ? q.data : null
+  const now = a && typeof a.text === 'string' ? a.text.replace(/\r\n/g, '\n') : ''
+  const body = () => ({ profile, file_name: 'SOUL.md', text: v, base_sha256: a.file_sha256 })
+  const current = seen && seen.text === v ? seen.a : null
+  const refusal = current && current.refusal ? text(current.refusal) : ''
+  const show = () => x.run(async () => {
+    const made = await stDoor('POST', '/memory/edit/preview', body())
+
+    setSeen({ text: v, a: made })
+  })
+  const stage = () => x.run(async () => {
+    key.v = key.v || `app-soul-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+    try {
+      const made = await stDoor('POST', '/memory/edit/propose', { idempotency_key: key.v, ...body(), reason: 'Corrected from the Memory screen' })
+      const p = isObj(made) && isObj(made.proposal) ? made.proposal : made
+
+      setStaged(text(p && p.id) || '?')
+    } catch (err) {
+      key.v = '' // a key that met a failed stage is spent
+      throw err
+    }
+  })
+  let kids
+
+  if (q.isError) kids = [stNote('e', { bad: true, text: w('The soul could not be read: {why}', { why: causeOf(t, q.error) }) })]
+  else if (!a) kids = [agText(w('Reading'), 'r')]
+  else if (a.state !== 'read') kids = [stNote('e', { bad: true, text: w('The soul could not be read: {why}', { why: text(a.reason) || w('no reason given') }) })]
+  else if (staged) {
+    kids = [
+      agText(w('Staged for your approval. Review it in My Tickets; {file} is not changed until you approve it. {effect}', { file: 'SOUL.md', effect: text(a.effect) }), 's'),
+      staged === '?' ? null : stRow(stBtn(t.openTicket, ticketGo(`ask:proposal:${staged}`), 'o', !ticketGo(`ask:proposal:${staged}`)))
+    ]
+  } else if (v === null) {
+    kids = [
+      h('p', { key: 'm', style: { ...muted, margin: 0, fontSize: '0.82rem' } }, w('A change to {who}\'s soul is staged for your approval and shown as a diff. It applies from {who}\'s next conversation.', { who })),
+      h(AgFold, { key: 'f', src: now, w }),
+      stRow(stBtn(w('Edit soul'), () => setV(now), 'e'))
+    ]
+  } else {
+    kids = [
+      h('textarea', { key: 't', dir: 'auto', rows: 14, value: v, disabled: x.busy, 'aria-label': w('Soul'), style: stField({ resize: 'vertical' }), onChange: e => { setV(e.target.value); key.v = ''; x.clear() } }),
+      h('p', { key: 'c', style: { ...muted, margin: 0, fontSize: '0.75rem' } }, w('{n} characters', { n: Array.from(v).length }, '{n} character')),
+      current && !refusal && Array.isArray(current.diff) ? h('pre', { key: 'd', dir: 'auto', 'aria-label': w('Show changes'), style: { ...line, ...wrap, margin: 0, padding: '0.6rem', fontSize: '0.75rem', whiteSpace: 'pre-wrap', maxHeight: '18rem', overflow: 'auto' } }, current.diff.map(text).join('\n')) : null,
+      refusal ? stNote('rf', { bad: true, text: refusal }) : null,
+      stRow(stBtn(w('Show changes'), show, 'p', x.busy || v === now), stBtn(w('Stage for approval'), stage, 's', x.busy || !current || Boolean(refusal)), stBtn(w('Close'), () => { setV(null); setSeen(null); x.clear() }, 'x', x.busy))
+    ]
+  }
+
+  return agBox('st-o', w('Soul'), [...kids, stNote('n', x.said)])
+}
+
+function StManage({ t, w, profile, name, scope, onClose }) {
+  const staff = agQuery('staff', profile, scope, () => stGet(stPath(profile)))
+  const options = agQuery('options', profile, scope, () => stGet('/staff-options'))
+  const soul = agQuery('soul', profile, scope, () => get(`/memory/edit/read?agent=${enc(profile)}&file=SOUL.md`))
+  const d = isObj(staff.data) ? staff.data : null
+  const again = () => stAgain('staff')
+  const why = (k, key) => stNote('e', { bad: true, text: w(key, { why: text(d[k]) || w('no reason given') }) })
+  const skills = d && Array.isArray(d.skills) ? d.skills.filter(isObj) : null
+  const servers = d && Array.isArray(d.mcp_servers) ? d.mcp_servers.filter(isObj) : null
+  const list = (k, label, kids) => h('ul', { key: k, 'aria-label': label, style: flex('0.5rem', { margin: 0, padding: 0, maxHeight: '24rem', overflow: 'auto' }) }, kids)
+  let parts
+
+  if (staff.isError) parts = [agText(w('{who}\'s profile could not be read: {error}', { who: name, error: causeOf(t, staff.error) }), 'e', warn)]
+  else if (!d) parts = [agText(w('Reading {who}\'s profile', { who: name }), 'r')]
+  else {
+    parts = [
+      // A profile row that could not be read offers no description or model to edit: an empty box saved over the real text would replace it.
+      d.profile_error ? agBox('st-u', w('Description and model'), [stNote('e', { bad: true, text: w('{who}\'s description and model could not be read: {error}', { who: name, error: text(d.profile_error) }) })]) : h(StDescription, { key: 'd', t, w, profile, who: name, value: text(d.description) }),
+      d.profile_error ? null : h(StModel, { key: 'm', t, w, profile, who: name, held: d.model ? { provider: text(d.provider), model: text(d.model) } : null, options: options.isError ? { models: null } : options.data }),
+      h(StSoul, { key: 's', t, w, profile, who: name, q: soul }),
+      agBox('st-s', w('Skills'), [skills
+        ? list('l', w('Skills'), skills.map((s, i) => stSkillRow(t, w, profile, name, s, s.enabled === false ? w('Off') : w('On'), again, `${text(s.name)}:${i}`)))
+        : why('skills_error', 'The skills could not be read: {why}')]),
+      agBox('st-c', w('MCP servers'), [!servers ? why('mcp_servers_error', 'The MCP servers could not be read: {why}') : !servers.length ? agText(w('{who} has no MCP servers.', { who: name }), 'n') : list('l', w('MCP servers'), servers.map(s => {
+        const server = text(s.name)
+        const on = s.enabled === true
+
+        return h(StSwitch, {
+          key: server, t, w, k: server, label: server, on, note: on ? w('On') : w('Off'), dim: !on,
+          aria: on ? w('Turn off {server}', { server }) : w('Turn on {server}', { server }),
+          ask: on ? w('Turn off {server} for {who}? It applies from the next conversation; its settings are kept.', { server, who: name }) : w('Turn on {server} for {who}? It applies from the next conversation; its settings are kept.', { server, who: name }),
+          send: async () => {
+            await stDoor('PUT', stPath(profile, `/mcp/${enc(server)}`), { enabled: !on })
+            again()
+          }
+        })
+      }))])
+    ]
+  }
+
+  const head = h('div', { key: 'h', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' } },
+    h('h2', { dir: 'auto', style: { ...wrap, fontSize: '1.15rem', fontWeight: 600, margin: 0 } }, w('Manage {name}', { name })),
+    stBtn(w('Close'), onClose, 'x'))
+
+  return h('section', { 'aria-label': w('Manage {name}\'s profile', { name }), style: flex('0.75rem') }, head, ...parts)
+}
+// <<< staff-manage
+// >>> agent-page (M612): the console's agent view as a page of this app (#/agents/<profile>): who the agent is and what it is doing, read-only. The reads are the console's own GETs, once on open and again on Refresh,
+// each its own query so one that fails says so on its own block (the roster is the one read the squad page makes, shared through rosterOnce). Writes (skills on and off, Manage) and the live screen stay with the
+// console and the app's own Screen: buttons hand over. Server text is only ever a React child. "What the system enforces" and "Watch" are pages of their own with a way back to this one.
+const AGENT_PATH = `/${ID}-agent`
+const WATCH_PATH = `/${ID}-agent-watch`
+const CONTROL_PATH = `/${ID}-agent-control`
+const AG = { profile: '' } // the address is the one place the page reads the agent from; AG carries it for the click that opens the page
+const AG_SHOW = 5 // the console's own limits: five timeline rows and five missions
+const AG_RUNS = 600
+const agentOf = () => hashQ().profile || AG.profile
+const agGo = path => id => (typeof id === 'string' && id && typeof host.navigate === 'function' ? () => { AG.profile = id; host.navigate(`${path}?profile=${enc(id)}`) } : null)
+const openAgent = agGo(AGENT_PATH)
+const openWatch = agGo(WATCH_PATH)
+const openControl = agGo(CONTROL_PATH)
+const agBackToList = () => host.navigate(SQUAD_PATH)
+const agBackToAgent = id => () => { AG.profile = id; host.navigate(`${AGENT_PATH}?profile=${enc(id)}`) }
+const agQuery = (k, profile, scope, fn) => useQuery({ queryKey: [ID, 'ag', k, scope, profile], queryFn: fn, enabled: Boolean(profile), staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+const agRefresh = () => {
+  ROSTER = { at: 0, scope: null, by: '', p: null }
+
+  if (queryClient && queryClient.refetchQueries) queryClient.refetchQueries({ queryKey: [ID, 'ag'], type: 'active' })
+}
+const agList = (v, k) => (isObj(v) && Array.isArray(v[k]) ? v[k].filter(isObj) : null)
+const agTasks = (board, profile) => {
+  if (!isObj(board) || !Array.isArray(board.columns)) return null
+
+  const out = []
+
+  for (const c of board.columns) {
+    for (const k of isObj(c) && Array.isArray(c.tasks) ? c.tasks.slice(0, 2000) : []) {
+      if (isObj(k) && text(k.assignee) === profile) out.push({ id: text(k.id).slice(0, 200), title: cut(text(k.title).trim(), MAX_TITLE), status: text(k.status) || text(c.name), prio: text(k.priority) || '0', held: Boolean(k.held), at: stamp(k.created_at), board: isObj(k.board) ? text(k.board.slug).slice(0, 100) : text(k.board).slice(0, 100), parents: Math.floor(num(isObj(k.link_counts) && k.link_counts.parents)) })
+    }
+  }
+
+  return out
+}
+const agBoardOf = (board, id) => {
+  for (const c of isObj(board) && Array.isArray(board.columns) ? board.columns : []) for (const k of isObj(c) && Array.isArray(c.tasks) ? c.tasks : []) if (isObj(k) && k.id === id) return isObj(k.board) ? text(k.board.slug) : text(k.board)
+
+  return ''
+}
+const agWhen = (w, at, offset) => {
+  if (!(at > 0)) return ''
+
+  const s = Math.floor(Date.now() / 1000 - at)
+
+  if (s < 0) return w('recorded after now')
+  if (s < 60) return w('less than a minute ago')
+  if (s < 3600) return w('{n}m ago', { n: Math.floor(s / 60) })
+  if (s < 86400) return w('{n}h ago', { n: Math.floor(s / 3600) })
+  if (s < 604800) return w('{n} days ago', { n: Math.floor(s / 86400) }, '{n} day ago')
+
+  return new Date(Math.round((at + (offset || 0)) * 1000)).toISOString().slice(0, 10)
+}
+const agDur = s => {
+  const n = Math.max(0, Math.floor(num(s)))
+
+  return n >= 86400 ? `${Math.floor(n / 86400)}d ${Math.floor((n % 86400) / 3600)}h` : n >= 3600 ? `${Math.floor(n / 3600)}h ${Math.floor((n % 3600) / 60)}m` : `${Math.floor(n / 60)}m`
+}
+const agCap = s => s.charAt(0).toUpperCase() + s.slice(1)
+const agMachine = s => /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/.test(String(s || '').trim())
+// A run's text over three lines with Read all (N characters) / Show less, the console's own fold.
+function AgFold({ src, w, style }) {
+  const [open, set] = useState(false)
+  const n = Array.from(src).length
+  const long = n > 220
+
+  return h('div', { style: flex('0.2rem') },
+    h('p', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.85rem', whiteSpace: 'pre-line', ...style, ...(long && !open ? { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', maskImage: 'linear-gradient(#000 55%, transparent)', WebkitMaskImage: 'linear-gradient(#000 55%, transparent)' } : {}) } }, src),
+    long ? h('button', { type: 'button', 'aria-expanded': open ? 'true' : 'false', style: { background: 'none', border: 0, padding: 0, minHeight: tapMin('1.5rem'), font: 'inherit', fontSize: '0.8rem', fontWeight: 600, textDecoration: 'underline', color: PRIMARY, cursor: 'pointer', alignSelf: 'flex-start' }, ...ring, onClick: () => set(!open) }, open ? w('Show less') : w('Read all ({n} characters)', { n: n.toLocaleString() })) : null)
+}
+const agTop = (t, label, back, refresh) => h('div', { key: 'top', style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.5rem' } }, btn(label, back, 'back', button), btn(t.w('Refresh'), refresh, 'rf', button))
+const agBox = (k, title, kids, extra) => h('section', { key: k, 'aria-label': title, style: { ...line, background: CARD, padding: '0.9rem', ...flex('0.6rem') } },
+  h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' } }, h('h2', { style: microLabel }, title), extra || null), ...kids)
+const agAbout = (label, lines) => h('details', { key: 'ab', style: { marginInlineStart: 'auto' } }, h('summary', { 'aria-label': label, title: label, style: { ...muted, listStyle: 'none', cursor: 'pointer', minHeight: tapMin('1.5rem'), minWidth: tapMin('1.5rem'), textAlign: 'end' } }, 'ⓘ'), lines.filter(Boolean).map((x, i) => agText(x, i, { ...muted, fontSize: '0.78rem' })))
+const agDot = tone => h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '0.45rem', height: '0.45rem', borderRadius: '50%', background: tone || 'var(--ui-stroke-secondary)', alignSelf: 'flex-start', marginTop: '0.4rem' } })
+// The head's three round buttons (chat, configure, details): a stroked glyph, named for a screen reader and the tooltip.
+const AG_ICONS = { chat: 'M21 12a8 8 0 0 1-11.600 7.100L4 20.500l1.400-4.900A8 8 0 1 1 21 12zM8.500 10.500h7M8.500 14h4.500', manage: 'M4 7h9m5 0h2M4 17h2m5 0h9M15.500 4.500v5M8.500 14.500v5', more: 'M5 12h.010M12 12h.010M19 12h.010' }
+const agIcon = (k, label, onClick, open) => (onClick ? h('button', { key: k, type: 'button', 'aria-label': label, title: label, 'aria-expanded': open, style: { ...button, padding: 0, width: tapMin('2.25rem'), height: tapMin('2.25rem'), display: 'grid', placeItems: 'center' }, ...ring, onClick },
+  h('svg', { 'aria-hidden': 'true', width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: k === 'more' ? 3 : 1.6, strokeLinecap: 'round' }, h('path', { d: AG_ICONS[k] }))) : null)
+const agText = (t, k, style = muted, extra) => h('p', { key: k, role: 'status', dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.85rem', ...style } }, t, extra)
+const agOpenConsole = (url, t) => (url ? btn(t.agOpenMc, goTo(url), 'oc', { ...button }) : null)
+// What the timeline says for a run of events on one mission (the console's grouping: neighbours on one mission are one row).
+function agGroups(rows) {
+  const out = []
+
+  for (const r of rows) {
+    const task = isObj(r.task) ? r.task : {}
+    const id = text(task.id)
+    const last = out[out.length - 1]
+
+    if (last && id && last.id === id) last.rows.push(r)
+    else out.push({ id, title: cut(text(task.title).trim(), MAX_TITLE), known: task.known === true, rows: [r] })
+  }
+
+  return out
+}
+// >>> agent-tables: the console's own sentences for a task event and an audit row (format.js describeTaskEvent and describeAudit, as the agent view calls them), with its words.
+const agHuman = v => (typeof v === 'string' && v.trim() && !agMachine(v.trim()) ? v.trim() : '')
+const agHumanWords = v => { const s = String(v || '').replace(/[._-]+/g, ' ').trim(); return s ? agCap(s) : '' }
+const AG_HOLD = {
+  active_pr: 'Hermes will not start it while a comment from the last 24 hours links a pull request',
+  recent_success: 'Hermes will not start it again within an hour of its last finished run',
+  rate_limit_cooldown: 'Hermes will not start it until the wait after its last run hit a rate limit is over',
+  infrastructure_cooldown: 'Hermes will not start it until the wait after this machine refused to start its last worker is over',
+  blocker_auth: 'Hermes will not start it again on its own: its last run failed on a login, quota or billing error'
+}
+// kind -> (note) => [line, detail, said-on-a-run]; the note is the row's own summary, as the console passes it (reason and summary both).
+const AG_TOLD = {
+  dependency_wait: n => (n === 'parent_not_done' ? ['Waiting on its parent mission'] : ['Waiting on another mission', agHuman(n)]),
+  blocked: n => (n === 'initial_status' ? ['Filed as blocked'] : ['Blocked', agHuman(n)]),
+  block_loop_detected: n => ["Blocked again for the same reason: Hermes' loop breaker moved it to Triage, where Hermes may split it into sub-tasks on its own", agHuman(n)],
+  unblocked: () => ['Resumed'],
+  promoted: () => ['Ready to start'],
+  spawned: () => ['Worker started', '', 1],
+  decomposed: () => ['Split into smaller missions'],
+  review_requested: n => ['Submitted for review', agHuman(n)],
+  changes_requested: n => ['Sent back with changes requested', agHuman(n)],
+  respawn_guarded: (n, w) => { const c = n.trim(); const sp = c.replace(/_/g, ' ').trim(); return ['Held: {why}', '', 0, { why: AG_HOLD[c] ? w(AG_HOLD[c]) : sp ? w("Hermes' dispatcher will not start it (it says: {said})", { said: sp }) : w("Hermes' dispatcher will not start it") }] },
+  claim_rejected: n => (n === 'parents_not_done' ? ['Not started: its parent missions are not done'] : [agMachine(n) ? 'Not started: {why}' : 'Not started', agHuman(n), 0, { why: String(n).trim().replace(/_+/g, ' ') }]),
+  rate_limited: () => ['Hit a rate limit', '', 1],
+  timed_out: () => ['Timed out', '', 1],
+  gave_up: () => ['Gave up'],
+  spawn_failed: () => ['Worker could not start', '', 1],
+  protocol_violation: () => ['Worker ended without reporting back', '', 1],
+  reclaimed: n => ['Stopped', agHuman(n), 1, null, '; released'],
+  archived: () => ['Archived'],
+  scheduled: n => ['Parked', agHuman(n)],
+  tip_scratch_workspace: () => ['Tip from Hermes']
+}
+// What the timeline row says: the console's sentence for the kinds it has one for, else the kind in words; the detail is the row's own text unless that is a code.
+const agTold = (row, w) => {
+  const tr = isObj(row.trigger) ? row.trigger : {}
+  const kind = text(tr.detail)
+  const note = text(row.summary)
+  const f = AG_TOLD[kind]
+
+  if (!f) return { line: kind === 'completed' && /^\s*discarded\b/i.test(note) ? w('Discarded') : agHumanWords(kind) || w('an untyped event'), detail: agMachine(note) ? '' : note }
+
+  const [line, detail, run, v, tail] = f(note, w)
+
+  return { line: w(line, v || undefined) + (tail ? w(tail) : '') + (run && tr.run_id != null ? ' ' + w('· run {id}', { id: tr.run_id }) : ''), detail: detail || '' }
+}
+const AG_DIRECT = {
+  'kanban.unblock': ['answered', 'a ticket'], 'kanban.answer_triage': ['answered', 'a ticket'], 'kanban.discard': ['discarded', 'a ticket'], 'kanban.park': ['parked', 'a ticket'], 'kanban.reopen': ['reopened', 'a ticket'],
+  'ticket.acknowledge': ['marked', 'a stuck mission', 'as fine'], 'kanban.block': ['blocked', 'a mission'], 'kanban.trash': ['moved', 'a mission', 'to Trash'], 'kanban.archive': ['archived', 'a mission'],
+  'kanban.restore': ['restored', 'a mission'], 'kanban.delete': ['deleted for good', 'a mission'], 'kanban.reassign': ['handed over', 'a mission'], 'kanban.nudge': ['nudged', 'a mission'],
+  'kanban.resume_card': ['resumed work on', 'a mission'], 'kanban.board_action_without_passkey': ['edited', 'a mission', 'without Face ID'],
+  'kanban.restart': ['restarted', 'a mission'], 'kanban.reclaim': ['took back', 'a mission'], 'kanban.stop_run': ['stopped the run of', 'a mission'], 'kanban.label_add': ['labelled', 'a mission'],
+  'kanban.label_remove': ['took a label off', 'a mission'], 'kanban.bulk_move': ['moved', 'a mission'], 'kanban.bulk_assign': ['handed over', 'a mission'], 'kanban.bulk': ['changed several missions at once', ''],
+  'cron.pause': ['paused', 'a scheduled job'], 'dispatch.request': ['asked the squad for', 'a task'], 'dispatch.pause': ['paused requests to', 'an agent'], 'client.create': ['added', 'a client'],
+  'client.update': ['updated', 'a client'], 'org.edit': ['made a change to', 'the organigram'], 'org.undo': ['undid a change to', 'the organigram'], 'idea.create': ['added', 'an idea'],
+  'idea.update': ['edited', 'an idea'], 'idea.approve': ['approved', 'an idea'], 'idea.reject': ['rejected', 'an idea'], 'idea.promote': ['made a mission of', 'an idea'], 'idea.made': ['made a mission from', 'an idea'],
+  'idea.dropped': ['dropped', 'an idea'], 'idea.drop_rejected': ['rejected', 'a dropped idea'], 'idea.drop_duplicate': ['skipped', 'a repeated idea drop'], 'brief.ingest': ['took in', 'the daily brief'],
+  'brief.link': ['linked the daily brief to', 'its scheduled job'], 'skills.toggle': ['switched', 'a skill'], 'passkey.register': ['set up Face ID', ''], 'passkey.remove': ['removed a Face ID passkey', ''],
+  'passkey.requirement': ['changed when Face ID is asked for', ''], 'passkey.announce': ['The Face ID link was sent to you by DM', ''], 'chat.approval': ['confirmed a chat approval with Face ID', ''],
+  'vault.passkey_unlock': ['changed passkey unlock for', 'the password vault']
+}
+const AG_STAGED = {
+  'cron.create': 'creating a scheduled job', 'cron.update': 'changing a scheduled job', 'cron.resume': 'resuming a scheduled job', 'cron.trigger': 'running a scheduled job now', 'cron.delete': 'deleting a scheduled job',
+  'kanban.dispatch': 'starting a mission', 'kanban.specify': 'specifying a card', 'kanban.decompose': 'splitting a card', 'kanban.settings': 'changing kanban settings', 'honcho.card.replace': 'rewriting a memory card',
+  'honcho.conclusion.add': 'adding a memory', 'honcho.conclusion.delete': 'deleting a memory', 'honcho.propose_correction': 'correcting a memory', 'content.publish_substack': 'publishing to Substack',
+  'content.schedule_substack': 'scheduling a Substack post', 'content.queue_reply_opportunity': 'queueing a Substack reply', 'crm.update_deal_stage': 'moving a deal to another stage', 'crm.create_contact': 'adding a contact',
+  'crm.create_contact_note': 'adding a note to a contact', 'triggers.create': 'adding a trigger to the triggers file', 'triggers.update': 'changing a trigger in the triggers file', 'triggers.pause': 'pausing a trigger in the triggers file',
+  'triggers.resume': 'resuming a trigger in the triggers file', 'memory.file_edit': 'correcting a memory or soul file', 'client.delete': 'deleting a client', 'support.reply': 'replying to a support ticket'
+}
+const AG_DECIDED = {
+  proposed: 'proposed {what}', approved: 'approved {what}', rejected: 'rejected {what}', executed: 'finished {what}', completed: 'finished {what}', expired: 'let expire the request for {what}', superseded: 'replaced the request for {what}',
+  denied: 'turned down {what}', execution_failed_terminal: 'could not finish {what}', execution_invalidated_stale: 'stopped, as out of date, {what}', execution_lease_expired: 'lost track of, and will retry, {what}'
+}
+const AG_DWORDS = {
+  answered: 'Answered', 'answer-recorded-not-resumed': 'Answer saved, not resumed', 'answer-unconfirmed': 'Answer not confirmed', discarded: 'Discarded', 'discard-incomplete': 'Discard not finished', parked: 'Parked',
+  'park-incomplete': 'Park not finished', proposed: 'Proposed', approved: 'Approved', rejected: 'Rejected', executed: 'Done', completed: 'Done', expired: 'Expired', superseded: 'Replaced', denied: 'Turned down', failed: 'Failed',
+  pending: 'Waiting', execution_failed_terminal: 'Failed', execution_invalidated_stale: 'Stopped: out of date', execution_lease_expired: 'Lost track, will retry', created: 'Created', updated: 'Updated', ingested: 'Taken in',
+  linked_existing_native_job: 'Linked', native_task_created: 'Mission created', cron_paused: 'Paused', paused: 'Paused', resumed: 'Resumed', trashed: 'In Trash', archived: 'Archived', restored: 'Restored', deleted: 'Deleted',
+  reassigned: 'Handed over', steered: 'Nudged', restarted: 'Restarted', reclaimed: 'Taken back', stopped: 'Stopped', pause_blocked_running: 'Not paused: it is running', promoted: 'Made a mission',
+  chat_approval_confirmed: 'Confirmed', passkey_registered: 'Set up', passkey_removed: 'Removed', passkey_required_on: 'Face ID on', passkey_required_off: 'Face ID off', passkey_refused: 'Refused', passkey_dm_sent: 'Sent',
+  passkey_dm_failed: 'Not sent', passkey_dm_skipped: 'Not sent', turned_on: 'Turned on', turned_off: 'Turned off', not_applied: 'Not changed', staging_refused: 'Not staged'
+}
+const AG_TONE = { approved: 'ok', executed: 'ok', rejected: 'danger', denied: 'danger', failed: 'danger', pending: 'warn' }
+const AG_OPERATOR = 'dashboard:authenticated-operator'
+// One audit row as the console says it: who, what and the card by its title. { sentence, decision, tone }
+const agAudit = (r, w, titles, label) => {
+  const kind = text(r.action_kind)
+  const dec = text(r.decision)
+  const res = isObj(r.result) ? r.result : {}
+  const entity = r.entity_id == null ? '' : text(r.entity_id)
+  const title = text(res.title).trim() || titles[entity] || (typeof res.ticket_id === 'string' ? titles[res.ticket_id] : '') || ''
+  const named = title ? `“${title}”` : ''
+  const d = AG_DIRECT[kind]
+  const mark = x => String(x).replace(/\[(thing|a|n’a)\]/g, '[\u0001$1]')
+  const name = x => label(x)
+  let verb
+  let thing = ''
+  let after = ''
+  let silent = false
+
+  if (kind === 'passkey.requirement') verb = dec === 'passkey_required_on' ? w('turned on Face ID for consequential approvals') : dec === 'passkey_required_off' ? w('turned off Face ID for consequential approvals') : w(d[0])
+  else if (kind === 'passkey.announce') { verb = dec === 'passkey_dm_sent' ? w('The Face ID link was sent to you by DM') : w('The Face ID link could not be sent to you by DM'); silent = true }
+  else if (kind.indexOf('passkey.') === 0 && dec === 'passkey_refused') verb = w('refused a Face ID check')
+  else if (kind === 'support.reply' && dec === 'staging_refused') verb = text(res.reason) ? w('proposed a support reply that was not staged: {reason}', { reason: mark(text(res.reason)) }) : w('proposed a support reply that was not staged')
+  else if (kind === 'skills.toggle') {
+    const skill = entity.indexOf(':') !== -1 ? entity.slice(entity.indexOf(':') + 1) : entity
+
+    verb = dec === 'turned_on' ? w('turned on') : dec === 'turned_off' ? w('turned off') : w('tried to switch')
+    thing = skill ? w('the skill “{skill}”', { skill }) : w('a skill')
+  } else if (kind === 'dispatch.pause') { verb = dec === 'resumed' ? w('resumed requests to') : w(d[0]); thing = named || (/^dispatch\b/.test(entity) || !entity ? w('the squad') : w(d[1])) }
+  else if (kind === 'guard.voice' || kind === 'guard.safety' || kind === 'guard.spending') {
+    const v = { name: mark(name(entity)) }
+    const fail = dec === 'verify_failed'
+    const money = kind === 'guard.spending'
+
+    verb = kind === 'guard.voice' ? (fail ? w('tried to change the reply voice of {name}', v) : w('changed the reply voice of {name}', v))
+      : fail ? (money ? w('tried to change the spending settings of {name}', v) : w('tried to change the safety settings of {name}', v)) : (money ? w('changed the spending settings of {name}', v) : w('changed the safety settings of {name}', v))
+
+    if (res.values_withheld === true) after = w('(only the owner sees the values)')
+  } else if (d) {
+    verb = w(d[0])
+
+    // M615: a press without the Face ID step is said with its own verb (`result.action`).
+    const press = kind === 'kanban.board_action_without_passkey' && AG_DIRECT[`kanban.${{ move: 'bulk_move', 'hand over': 'reassign', restore: 'restore', 'delete forever': 'delete' }[res.action]}`]
+
+    if (press) verb = w(press[0])
+    if (res.unverified === true && kind === 'kanban.label_add') verb = w('tried to label')
+    if (res.unverified === true && kind === 'kanban.label_remove') verb = w('tried to take a label off')
+    if (kind === 'kanban.bulk' && typeof res.cards === 'number') verb = w('changed {n} missions at once', { n: res.cards }, 'changed {n} mission at once')
+    if ((dec === 'failed' || dec === 'unverified') && /^kanban\.bulk_/.test(kind)) verb = dec === 'failed' ? (kind === 'kanban.bulk_move' ? w('could not move') : w('could not hand over')) : (kind === 'kanban.bulk_move' ? w('tried to move') : w('tried to hand over'))
+
+    const gone = !named && /^kanban\./.test(kind) && res.board_gone === true
+
+    thing = named || (gone ? w(d[1]) : /^kanban\./.test(kind) && res.card_gone === true ? w('{noun} no longer on its board', { noun: w(d[1]) }) : d[1] ? w(d[1]) : '')
+    after = [d[2] ? w(d[2]) : '', gone ? w('from a board that has since been deleted') : ''].filter(Boolean).join(' ')
+  } else if (AG_STAGED[kind]) {
+    verb = AG_DECIDED[dec] ? w(AG_DECIDED[dec], { what: w(AG_STAGED[kind]) }) : w('acted on a request for {what}', { what: w(AG_STAGED[kind]) })
+    thing = named
+  } else if (kind.indexOf('task.') === 0) { verb = w('filed a {kind} task', { kind: mark(agHumanWords(kind.slice(5)).toLowerCase()) }); thing = named }
+  else { verb = kind ? mark(agHumanWords(kind).toLowerCase()) : w('did something the record does not name'); thing = named }
+
+  const cutAt = verb.indexOf('[thing]')
+
+  if (cutAt >= 0) { after = [verb.slice(cutAt + 7).trim(), after].filter(Boolean).join(' '); verb = verb.slice(0, cutAt).trim() }
+
+  const you = r.actor === AG_OPERATOR
+  const anon = silent || r.actor == null || r.actor === ''
+
+  const marked = /\[(n’)?a\]/.test(verb)
+
+  verb = verb.replace(/\[(n’)?a\]/, (m, ne) => (anon ? (ne ? 'on n’a' : 'on a') : (ne || '') + (you ? 'avez' : 'a'))).replace(/\u0001/g, '')
+
+  if (marked && anon) verb = verb.charAt(0).toUpperCase() + verb.slice(1)
+
+  after = after.replace(/\u0001/g, '')
+
+  const who = anon ? '' : name(r.actor)
+
+  return { sentence: (who ? who + ' ' : '') + [verb, thing, after].filter(Boolean).join(' '), decision: dec && !/-passkey$/.test(dec) ? (AG_DWORDS[dec] ? w(AG_DWORDS[dec]) : agHumanWords(dec)) : '', tone: r.error ? 'danger' : AG_TONE[dec] || (/fail|refused|incomplete/.test(dec) ? 'danger' : 'neutral') }
+}
+// <<< agent-tables
+function AgTimeline({ t, w, runs, board, offset, name, go }) {
+  if (runs.isLoading || (!runs.data && !runs.isError)) return agBox('tl', w('Status timeline'), [agText(w('Reading'), 'r')])
+  if (runs.isError) return agBox('tl', w('Status timeline'), [agText(t.agErr(w('Status timeline'), causeOf(t, runs.error)), 'e', warn)])
+
+  const rows = agList(runs.data, 'rows')
+
+  if (!rows) return agBox('tl', w('Status timeline'), [agText(w('Unavailable'), 'u', warn)])
+
+  const undated = num(runs.data.undated_rows)
+  const groups = agGroups(rows.filter(r => r.kind === 'task_event').slice(0, AG_RUNS))
+
+  const about = agAbout(w('About the status timeline'), [groups.length ? w('The newest {shown} of {n} task events on this profile\'s runs timeline. The whole history is on Runs.', { shown: groups.slice(0, AG_SHOW).reduce((a, g) => a + g.rows.length, 0), n: groups.reduce((a, g) => a + g.rows.length, 0) }) : null])
+
+  return agBox('tl', w('Status timeline'), [
+    groups.length ? null : agText(w('No task event is recorded for {name}.', { name }), 'n'),
+    groups.length ? h('ol', { key: 'l', style: flex('0.7rem', { margin: 0, padding: 0 }) }, groups.slice(0, AG_SHOW).map((g, i) => {
+      const told = g.rows.map(r => agTold(r, w))
+      const words = told.map(x => x.line).filter((x, j, all) => x && all[j - 1] !== x)
+      const note = told.map(x => x.detail).find(Boolean) || ''
+      const to = g.id && g.known ? openCard(agBoardOf(board, g.id), g.id) : null
+      const at = stamp(g.rows[0].at)
+
+      return h('li', { key: `${text(g.rows[0].id)}:${i}`, style: { listStyle: 'none', borderTop: i ? '1px solid var(--ui-stroke-secondary)' : 0, paddingTop: i ? '0.6rem' : 0, ...flex('0.25rem') } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.25rem 0.75rem' } },
+          h('span', { style: { display: 'flex', gap: '0.5rem', flex: '1 1 14rem', minWidth: 0 } }, agDot(i ? '' : GREEN), h('strong', { dir: 'auto', style: { ...wrap, fontWeight: 500, fontSize: '0.88rem' } }, words.join(' · ') || '–')),
+          h('span', { style: { ...muted, fontSize: '0.75rem', marginInlineStart: 'auto' } }, at ? agWhen(w, at, offset) : '')),
+        note ? h(AgFold, { src: note, w }) : null,
+        g.id ? h('p', { dir: 'auto', title: w('Mission {id}', { id: g.id }), style: { ...wrap, ...muted, margin: 0, fontSize: '0.75rem', fontFamily: 'var(--ui-font-mono, ui-monospace, monospace)' } }, w('Mission: {title}', { title: g.title || '–' })) : null,
+        g.id && g.known ? (to && agBoardOf(board, g.id) ? btn(w('View mission →'), to, 'vm', { ...button, alignSelf: 'flex-start', border: 0, background: tint(BLUE, 18), color: PRIMARY, fontWeight: 600, padding: '0.15rem 0.6rem', minHeight: tapMin('1.6rem'), fontSize: '0.75rem' }) : agOpenConsole(go.mission(g.id), { agOpenMc: w('View mission →') })) : null)
+    })) : null,
+    undated > 0 ? agText(w('{n} records on the timeline carry no usable instant and are not placed on it at all.', { n: undated }, '{n} record on the timeline carries no usable instant and is not placed on it at all.'), 'ud') : null
+  ], about)
+}
+function AgMissions({ w, tasks, err, name }) {
+  const roots = tasks ? tasks.filter(x => !x.parents).sort((a, b) => b.at - a.at) : []
+  const shown = roots.slice(0, AG_SHOW)
+
+  return agBox('ms', w('Recent missions'), err ? [agText(w('The board could not be read: {error}. Nothing is claimed here about this profile\'s missions.', { error: err }), 'e', warn)] : !tasks ? [agText(w('Reading'), 'r')] : [
+    roots.length ? null : agText(w('No recent missions.'), 'n'),
+    roots.length ? h('ul', { key: 'l', style: flex('0.6rem', { margin: 0, padding: 0 }) }, shown.map((x, i) => h('li', { key: x.id, style: { listStyle: 'none', borderTop: i ? '1px solid var(--ui-stroke-secondary)' : 0, paddingTop: i ? '0.6rem' : 0, ...flex('0.15rem') } },
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '0.6rem', alignItems: 'baseline' } },
+        asLink(x.title || w('Untitled mission'), openCard(x.board, x.id), x.title || x.id, { fontSize: '0.88rem', textDecoration: 'underline' }),
+        mark(wash(x.status === 'done' || x.status === 'running' ? GREEN : PRIMARY, 12), statusWord(w, x.status))),
+      h('span', { style: { ...muted, fontSize: '0.75rem', fontFamily: 'var(--ui-font-mono, ui-monospace, monospace)' } }, w('Filed {when}', { when: x.at ? agWhen(w, x.at, 0) : '–' }))))) : null
+  ], tasks && !err ? agAbout(w('About recent missions'), [shown.length ? w('The newest {shown} of {n} mission roots the board holds for this profile. A task the board files under another is drawn on its mission, and the whole board is on Missions.', { n: roots.length, shown: shown.length }) : w('The board answered and holds no task of this profile\'s that no other task is filed under.')]) : null)
+}
+function AgSkills({ t, w, q, profile, name: who, url }) {
+  const [open, set] = useState(false)
+  const box = (body, about) => agBox('sk', w('Skills'), body, h('span', { style: { display: 'flex', gap: '0.6rem', alignItems: 'flex-start', marginInlineStart: 'auto' } }, about || null, url ? btn(w('View all'), goTo(url), 'va', { background: 'none', border: 0, padding: 0, minHeight: tapMin('1.5rem'), fontSize: '0.8rem', textDecoration: 'underline', color: PRIMARY, cursor: 'pointer' }) : null))
+
+  if (!q.data && !q.isError) return box([agText(w('Reading'), 'r')])
+  if (q.isError) return box([agText(t.agErr(w('Skills'), causeOf(t, q.error)), 'e', warn)])
+
+  const d = q.data
+
+  if (isObj(d) && d.available === false) return box([agText(t.agErr(w('Skills'), text(d.reason)), 'e', warn)])
+
+  const root = agList(d, 'entries') && d.entries.find(x => x.profile === profile)
+
+  if (!root || root.available === false) return box([agText(w('Unavailable'), 'u', warn)])
+
+  const list = (Array.isArray(root.skills) ? root.skills : []).filter(isObj)
+  const off = s => s.enabled === false
+  const rank = s => ({ agent: 0, hub: 1, bundled: 2 }[text(s.provenance)] ?? 3)
+  const sorted = list.map((s, i) => [s, i]).sort(([a, i], [b, j]) => (off(a) ? 0 : 1) - (off(b) ? 0 : 1) || rank(a) - rank(b) || i - j).map(([s]) => s)
+  const origin = s => ({ agent: w('Made by an agent'), hub: w('From the hub'), bundled: w('Bundled with Hermes') }[text(s.provenance)] || w('Origin not reported'))
+  const use = s => (typeof s.usage !== 'number' ? w('Use not reported') : s.usage === 0 ? w('No recorded use') : w('{n} recorded uses, reads or edits', { n: s.usage }, '{n} recorded use, read or edit'))
+
+  const basis = () => {
+    const by = k => sorted.filter(s => text(s.provenance) === k).length
+    const n = sorted.filter(off).length
+    const v = { n: sorted.length, shown: Math.min(sorted.length, 12), agent: by('agent'), hub: by('hub'), bundled: by('bundled'), off: n ? w('{n} are turned off, drawn first.', { n }, '{n} is turned off, drawn first.') : w('none is turned off.') }
+
+    return sorted.length > 12 ? w('Showing the first {shown} of {n} skills Hermes lists for this profile: {agent} made by an agent, {hub} from the hub, {bundled} bundled with Hermes; {off}', v) : w('All {n} skills Hermes lists for this profile: {agent} made by an agent, {hub} from the hub, {bundled} bundled with Hermes; {off}', v)
+  }
+
+  return box([
+    sorted.length ? null : agText(w('Hermes lists no skill for this profile.'), 'n'),
+    sorted.length ? h('ul', { key: 'c', 'aria-label': w('Skills this profile can load'), style: { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', margin: 0, padding: 0 } }, sorted.slice(0, 12).map((s, i) => h('li', { key: `${text(s.id)}:${i}`, dir: 'auto', style: { ...chip, ...wrap, border: 0, background: 'var(--ui-bg-secondary)', whiteSpace: 'normal', listStyle: 'none', padding: '0.25rem 0.6rem', fontWeight: 600, opacity: off(s) ? 0.6 : 1 } }, text(s.name) || w('unnamed skill'), off(s) ? ` · ${w('off')}` : ''))) : null,
+    sorted.length ? btn(open ? w('Hide the list') : w('Turn skills on or off'), () => set(!open), 'mg', { ...button, alignSelf: 'flex-start', border: 0, background: 'none', fontWeight: 600 }) : null,
+    open ? h('ul', { key: 'r', 'aria-label': w('Every skill Hermes lists for this profile'), style: flex('0.5rem', { margin: 0, padding: 0 }) }, sorted.map((s, i) => stSkillRow(t, w, profile, who, s, `${s.enabled === true ? w('On') : off(s) ? w('Off') : w('State not reported')} · ${origin(s)} · ${use(s)}`, () => stAgain('skills'), `${text(s.id)}:${i}`))) : null
+  ], agAbout(w('About these skills'), [w('The skills this profile can load, not a claim about what it is expert in.'), sorted.length ? basis() : null]))
+}
+function AgActivity({ t, w, q, profile, name, ids, board, names }) {
+  const box = (body, about) => agBox('ac', w('Activity'), body, about)
+
+  if (!q.data && !q.isError) return box([agText(w('Reading'), 'r')])
+  if (q.isError) return box([agText(t.agErr(w('Activity'), causeOf(t, q.error)), 'e', warn)])
+
+  const items = agList(q.data, 'events')
+
+  if (!items) return box([agText(w('Unavailable'), 'u', warn)])
+
+  const mine = items.filter(r => r.actor === profile || (text(r.entity_id) && ids.has(text(r.entity_id))))
+  const titles = {}
+
+  for (const c of isObj(board) && Array.isArray(board.columns) ? board.columns : []) for (const k of isObj(c) && Array.isArray(c.tasks) ? c.tasks : []) if (isObj(k) && typeof k.id === 'string' && text(k.title).trim() && !titles[k.id]) titles[k.id] = text(k.title).trim()
+
+  const label = x => (x === AG_OPERATOR ? w('You') : names.get(x) || String(x))
+  const others = mine.length ? [] : [...new Set(items.map(r => text(r.actor)).filter(Boolean))].map(label)
+
+  return box([
+    mine.length ? null : agText(w('Nothing {name} did through this console yet.', { name }), 'n'),
+    mine.length ? h('ol', { key: 'l', style: flex('0.5rem', { margin: 0, padding: 0 }) }, mine.slice(0, 5).map((r, i) => {
+      const x = agAudit(r, w, titles, label)
+
+      return h('li', { key: `${text(r.id)}:${i}`, style: { listStyle: 'none', ...flex('0.1rem') } },
+        h('div', { style: { display: 'flex', gap: '0.5rem', alignItems: 'baseline' } },
+          agDot(x.tone === 'ok' ? GREEN : x.tone === 'danger' ? RED : ''),
+          h('strong', { dir: 'auto', style: { ...wrap, flex: '1 1 0', minWidth: 0, fontWeight: 500, fontSize: '0.85rem' } }, x.sentence),
+          x.decision ? mark(wash({ ok: GREEN, danger: RED, warn: ACC }[x.tone] || PRIMARY, 14), x.decision) : null),
+        h('span', { style: { ...muted, fontSize: '0.75rem' } }, agWhen(w, stamp(r.created_at), 0)))
+    })) : null,
+    !mine.length && others.length ? agText(w('The events on the trail name {actors} as their actor and act on nothing of this profile\'s, so nothing is claimed about them here.', { actors: others.join(', ') }), 'o') : null
+  ], mine.length ? agAbout(w('About this activity'), [w('The newest {shown} of {n} audit events the trail attributes to this profile: the row names it as the actor, or the item it acted on is its own task or staged decision. The whole trail is on Activity.', { n: mine.length, shown: Math.min(mine.length, 5) })]) : null)
+}
+function AgAttention({ t, w, q, profile, name }) {
+  const box = body => agBox('at', w('Attention'), body)
+
+  if (!q.data && !q.isError) return box([agText(w('Reading'), 'r')])
+
+  const lane = q.data
+  const items = agList(lane, 'items')
+  const miss = reason => [agText(w('Attention could not be determined: {reason}', { reason }), 'u', warn), agText(w('This is not an all-clear. An ask waiting on you for this profile may be behind whatever could not be read.'), 'v')]
+
+  if (q.isError) return box(miss(w('the needs-you lane could not be read: {error}', { error: causeOf(t, q.error) })))
+  if (lane.complete === false) return box(miss(w('the lane answered but could not read every source it draws on: {sources}', { sources: Object.keys(isObj(lane.sources) ? lane.sources : {}).filter(k => isObj(lane.sources[k]) && lane.sources[k].available === false).join(', ') || '–' })))
+  if (!items) return box(miss(w('the lane answered without the items this block is drawn from')))
+
+  const mine = items.filter(x => x.profile === profile && x.kind !== 'stalled_mission')
+  const stuck = items.filter(x => x.profile === profile && x.kind === 'stalled_mission').length
+  const stuckLine = stuck ? agText(w('{n} missions of {name}\'s have made no progress and are on My Tickets as stuck. That is not an ask.', { n: stuck, name }, '{n} mission of {name}\'s has made no progress and is on My Tickets as stuck. That is not an ask.'), 's') : null
+
+  if (!mine.length) {
+    const total = isObj(lane.counts) && typeof lane.counts.total === 'number' ? Math.max(0, lane.counts.total - (num(lane.counts.stalled_missions))) : 0
+
+    return box([h('span', { key: 'k', 'aria-hidden': 'true', style: { textAlign: 'center' } }, '✨'), h('p', { key: 'c', role: 'status', style: { ...bold, textAlign: 'center' } }, w('All caught up')), agText(w('The needs-you lane was read and holds {n} asks in total, none of them {name}\'s.', { n: total, name }, 'The needs-you lane was read and holds {n} ask in total, none of them {name}\'s.'), 'z', { ...muted, textAlign: 'center' }), stuckLine])
+  }
+
+  return box([
+    agText(w('{n} of this profile\'s asks are waiting on a person.', { n: mine.length }, '{n} of this profile\'s asks is waiting on a person.'), 'k'),
+    h('ul', { key: 'l', style: flex('0.6rem', { margin: 0, padding: 0 }) }, mine.slice(0, 25).map(x => {
+      const board = isObj(x.board) ? text(x.board.slug) : text(x.board)
+      const key = x.kind === 'blocked_task' && x.task_id && board ? `ticket:kanban:${board}:${text(x.task_id)}` : x.kind === 'staged_proposal' && x.proposal_id ? `ask:proposal:${text(x.proposal_id)}` : ''
+      const title = text(x.title) || text(x.id)
+
+      return h('li', { key: text(x.id) || title, style: { listStyle: 'none', ...line, padding: '0.6rem', ...flex('0.25rem') } },
+        x.priority === 'high' ? h('span', { style: { ...high, alignSelf: 'flex-start' } }, t.high) : null,
+        asLink(title, ticketGo(key), w('Open the ticket {title}', { title }), { fontWeight: 600, fontSize: '0.88rem' }),
+        x.priority === 'high' && text(x.priority_reason) ? h('p', { dir: 'auto', style: { ...wrap, ...bold, fontSize: '0.85rem' } }, text(x.priority_reason)) : null,
+        x.priority_unreasoned ? agText(w('Marked high with no reason given, shown as normal.'), 'hr') : null,
+        text(x.what) ? h('p', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.85rem' } }, text(x.what)) : null,
+        text(x.reason) ? h(AgFold, { src: text(x.reason), w, style: muted }) : null,
+        h('span', { style: { ...muted, fontSize: '0.75rem' } }, [text(x.product), name, w('waiting {time}', { time: agDur(x.waited_seconds) }), w('Blocks {n}', { n: Math.floor(num(x.blocks)) })].filter(Boolean).join(' · ')))
+    })),
+    stuckLine
+  ])
+}
+// The screen's state and one snapshot, through the app's gateway door (the console's own display.status and display.thumbnail), once on open and on Refresh. A snapshot is drawn only if it is a small
+// PNG or JPEG data address; a failed status read leaves the line the roster gives.
+const AG_SHOT = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/
+const agScreen = async profile => {
+  if (typeof host.request !== 'function') return null
+
+  const st = await within(host.request('display.status', { profile }))
+  const out = { status: isObj(st) ? st : {}, thumb: '' }
+
+  if (out.status.running) {
+    try {
+      const shot = await within(host.request('display.thumbnail', { profile }))
+      const u = isObj(shot) && typeof shot.data_url === 'string' ? shot.data_url : ''
+
+      out.thumb = u.length < 3000000 && AG_SHOT.test(u) ? u : ''
+    } catch (err) {
+      out.thumb = ''
+    }
+  }
+
+  return out
+}
+function AgComputer({ t, w, name, working, profile, q, bare }) {
+  const s = q && q.data ? q.data.status : null
+  const held = Boolean(s && isObj(s.lease) && s.lease.holder === 'human')
+  const shot = q && q.data ? q.data.thumb : ''
+  const state = s && s.supported === false ? w('{name} works directly on the computer that runs Hermes, so there is no screen of its own to watch here. An agent whose terminal runs in Docker has one.', { name })
+    : s && !s.running ? w('{name}\'s screen is not running.', { name }) : null
+  const line = held ? w('A person has control; {name} waits.', { name }) : working || (s && s.running) ? w('{name} is using it.', { name }) : t.agIdle(name)
+  const kids = [
+    !q || (!q.data && !q.isError) ? agText(w('Reading the screen…'), 'rd') : null,
+    shot ? h('img', { key: 'img', src: shot, alt: '', style: { width: '100%', borderRadius: '0.4rem', border: '1px solid var(--ui-stroke-secondary)', display: 'block', background: '#000' } })
+      : s && s.running ? agText(held ? w('You have the keyboard, so no snapshot is taken.') : w('No snapshot yet.'), 'ns') : null,
+    state ? agText(state, 'st') : agText(line, 'l'),
+    bare ? null : btn(w('Watch'), openWatch(profile), 'w', { ...button, alignSelf: 'flex-start', fontWeight: 600 })
+  ]
+
+  return bare ? kids : agBox('cp', w('Computer'), kids)
+}
+function AgNow({ t, w, name, tasks, err, cron, day }) {
+  const running = tasks ? tasks.filter(x => x.status === 'running') : []
+  const offset = isObj(day) && typeof day.utc_offset_seconds === 'number' ? day.utc_offset_seconds : null
+  const jobs = cron.data ? agList(cron.data, 'jobs') : null
+  const now = Date.now() / 1000
+  const at = j => (typeof j.next_run_at === 'number' ? j.next_run_at : Date.parse(text(j.next_run_at)) / 1000)
+  const next = jobs ? jobs.filter(j => at(j) > now).sort((a, b) => at(a) - at(b))[0] : null
+  const cadence = j => text(j.schedule_display) || (isObj(j.schedule) ? text(j.schedule.display) || text(j.schedule.expr) : text(j.schedule)) || w('cadence not reported')
+  const when = j => {
+    if (offset === null) return ''
+
+    const iso = new Date(Math.round((at(j) + offset) * 1000)).toISOString()
+    const date = iso.slice(0, 10)
+    const time = iso.slice(11, 16)
+    const today = new Date(Date.now() + offset * 1000).toISOString().slice(0, 10)
+    const tomorrow = new Date(Date.now() + (offset + 86400) * 1000).toISOString().slice(0, 10)
+
+    return date === today ? w('today at {time}', { time }) : date === tomorrow ? w('tomorrow at {time}', { time }) : w('{date} at {time}', { date, time })
+  }
+  const sched = cron.isError ? agText(w('The schedule could not be read for {name}: {error}', { name, error: causeOf(t, cron.error) }), 'sc', warn) : !jobs ? null : next ? agText(w('Next: {job} · {when}', { job: text(next.name) || text(next.id), when: when(next) ? `${cadence(next).replace(/,\s*\d{1,2}:\d{2}(\s*[AP]M)?$/i, '')} · ${when(next)}` : cadence(next) }), 'sc') : agText(w('No scheduled run is recorded for {name} yet.', { name }) + (jobs.length ? ' ' + w('{n} jobs are on record for this profile, none with a fire time still to come.', { n: jobs.length }, '{n} job is on record for this profile, none with a fire time still to come.') : ''), 'sc')
+
+  return h('section', { key: 'now', 'aria-label': w('Working on now'), style: flex('0.5rem') },
+    h('div', { style: { ...line, background: CARD, padding: '0.9rem', ...flex('0.4rem'), ...(running.length ? { borderColor: tint(GREEN, 50) } : {}) } },
+      h('h2', { style: { ...microLabel, display: 'flex', gap: '0.4rem' } }, agDot(running.length ? GREEN : ''), w('Working on now')),
+      err ? agText(w('The board could not be read: {error}. Nothing is claimed here about what this profile is running.', { error: err }), 'e', warn) : !tasks ? agText(w('Reading'), 'r') : running.length
+        ? h('ul', { style: flex('0.4rem', { margin: 0, padding: 0 }) }, running.map(x => h('li', { key: x.id, style: { listStyle: 'none', ...flex('0.1rem') } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'baseline' } }, asLink(x.title || x.id, openCard(x.board, x.id), x.title || x.id, { fontWeight: 600 }), mark(wash(GREEN, 14), statusWord(w, x.status))),
+          h('span', { style: { ...muted, fontSize: '0.75rem' } }, w('Priority {priority} · {id}', { priority: x.prio, id: x.id || '–' })))))
+        : h('p', { style: { ...bold, fontSize: '1rem' } }, w('Nothing is running for {name} right now.', { name }))),
+    sched ? h('div', { style: { ...line, background: CARD, padding: '0.5rem 0.9rem', display: 'flex', gap: '0.5rem', alignItems: 'baseline' } }, h('span', { 'aria-hidden': 'true', style: muted }, '◷'), sched) : null)
+}
+function AgStats({ w, tasks, err, asks, askErr, drafts, runs }) {
+  const un = w('unavailable')
+  const n = v => (v === null ? un : v.toLocaleString())
+  const done = err || !tasks ? null : tasks.filter(x => x.status === 'done').length
+  const fly = err || !tasks ? null : tasks.filter(x => !x.held && (x.status === 'running' || x.status === 'ready')).length
+  const esc = askErr || !asks ? null : asks.filter(x => x.kind === 'blocked_task').length
+  let success = w('Reading')
+  const oc = runs.data && isObj(runs.data.totals) && isObj(runs.data.totals.outcomes) ? runs.data.totals.outcomes : null
+
+  if (runs.isError) success = un
+  else if (runs.data) {
+    if (!oc || typeof oc.ok !== 'number' || typeof oc.failed !== 'number') success = un
+    else success = oc.ok + oc.failed === 0 ? w('No rate') : `${Math.round((oc.ok / (oc.ok + oc.failed)) * 100)}%`
+  }
+
+  const cell = (label, v, tone, note) => h('div', { key: label, title: note, style: { borderInlineStart: label === w('Completed') ? 0 : '1px solid var(--ui-stroke-secondary)', flex: '1 1 6rem', textAlign: 'center', padding: '0.25rem', ...flex('0.1rem') } },
+    h('span', { style: { fontSize: v === un ? '0.85rem' : '1.5rem', fontWeight: 700, color: tone || PRIMARY, overflowWrap: 'anywhere' } }, v), h('span', { style: { ...muted, fontSize: '0.78rem' } }, label))
+
+  return h('section', { 'aria-label': w('The record'), style: { ...line, background: CARD, display: 'flex', flexWrap: 'wrap', padding: '0.5rem' } },
+    cell(w('Completed'), n(done), undefined, w('This profile\'s tasks that the board files as done')), cell(w('In flight'), n(fly), undefined, w('This profile\'s tasks the board files as running or ready, not parked and not held by Hermes')), cell(w('Escalations'), n(esc), esc ? ACC : undefined, w('This profile\'s blocked asks: work that is stopped on a person')), cell(w('Drafts'), n(drafts), drafts ? ACC : undefined, w('This profile\'s staged proposals the approval store still counts as pending')),
+    cell(w('Success'), success, /%$/.test(success) ? GREEN : undefined, oc && /%$/.test(success) ? w('{ok} of {finished} finished runs recorded an ok outcome ({ok} ok, {failed} failed).', { ok: oc.ok, finished: oc.ok + oc.failed, failed: oc.failed }) : undefined))
+}
+function AgentPage() {
+  const t = useLang()
+  const w = t.w
+  const scope = useScope()
+  const profile = agentOf()
+  const wide = useWidth() >= 900
+  const [more, setMore] = useState(false)
+  const [managing, setManaging] = useState(false)
+
+  useEffect(() => void (AG.profile = ''), [])
+
+  const roster = agQuery('roster', profile, scope, () => rosterOnce(scope, 'agent'))
+  const who = agQuery('crew', profile, scope, () => crew().catch(() => ({ names: new Map(), faces: FACES, looks: new Map() })))
+  const base = agQuery('addr', profile, scope, () => addr())
+  const board = agQuery('board', profile, scope, () => get('/kanban/board?board=all'))
+  const needs = agQuery('needs', profile, scope, () => get('/needs-you'))
+  const props = agQuery('props', profile, scope, () => get('/proposals'))
+  const cron = agQuery('cron', profile, scope, () => get(`/cron/jobs?agent=${enc(profile)}`))
+  const day = agQuery('day', profile, scope, () => get('/counters'))
+  const skills = agQuery('skills', profile, scope, () => get('/skills'))
+  const audit = agQuery('audit', profile, scope, () => get('/audit'))
+  const runs = agQuery('runs', profile, scope, () => get(`/runs?agent=${enc(profile)}&window=all`))
+  const screen = agQuery('screen', profile, scope, () => agScreen(profile))
+  const entry = roster.data && Array.isArray(roster.data.profiles) ? roster.data.profiles.find(p => isObj(p) && p.name === profile) : null
+  const look = who.data && who.data.looks && who.data.looks.get ? who.data.looks.get(profile) : null
+  const name = (look && look.label) || (entry && text(entry.display_name).trim()) || cap1(profile)
+  const url = base.data || null
+  const consoleUrl = url && profile ? agentUrl(url, profile) : null
+  const missionUrl = id => (url ? screenLink(url, `#/missions/${enc(id)}`) : null)
+  const tasks = board.data && !board.isError ? agTasks(board.data, profile) : null
+  const boardErr = board.isError ? causeOf(t, board.error) : null
+  const lane = agList(needs.data, 'items')
+  const asksOf = lane ? lane.filter(x => x.profile === profile && x.kind !== 'stalled_mission') : null
+  const pending = agList(props.data, 'proposals')
+  const mineProps = pending ? pending.filter(x => isObj(x.payload) && (x.payload.profile === profile || x.payload.assignee === profile)) : null
+  const drafts = mineProps ? mineProps.filter(x => x.status === 'pending').length : null
+  const ids = new Set([...(tasks || []).map(x => x.id), ...(mineProps || []).map(x => text(x.id))].filter(Boolean))
+  const live = entry && isObj(entry.live) ? entry.live : {}
+  const state = entry ? squadStateOf(live, entry.gateway) : 'unknown'
+  const unsure = Boolean(roster.data && (roster.data.complete === false || state === 'unknown'))
+  const working = live.status === 'working'
+  const offset = day.data && isObj(day.data.day) && typeof day.data.day.utc_offset_seconds === 'number' ? day.data.day.utc_offset_seconds : 0
+  const g = entry && isObj(entry.gateway) ? entry.gateway : null
+  const gword = g && g.available !== false && typeof g.running === 'boolean' ? (g.running ? w('Gateway running') : w('Gateway stopped')) : w('Gateway unknown')
+  const evidence = g && Array.isArray(g.evidence) ? g.evidence.filter(isObj).map(e => (e.available ? text(e.detail) : text(e.reason) || text(e.detail))).filter(Boolean) : []
+  const paused = entry && isObj(entry.paused) ? entry.paused : {}
+  const act = { chat: typeof host.newChat === 'function' ? () => (answering() ? undefined : Promise.resolve().then(() => host.newChat(profile)).catch(() => undefined)) : null }
+  const go = { mission: missionUrl }
+  const mainCol = [h(AgNow, { key: 'n', t, w, name, tasks, err: boardErr, cron, day: day.data && day.data.day }), h(AgTimeline, { key: 't', t, w, runs, board: board.data, offset, name, go }), h(AgMissions, { key: 'm', w, tasks, err: boardErr, name })]
+  const side = [h(AgComputer, { key: 'c', t, w, name, working, profile, q: screen }), h(AgAttention, { key: 'a', t, w, q: needs, profile, name }), h(AgSkills, { key: 's', t, w, q: skills, profile, name, url: consoleUrl }), h(AgActivity, { key: 'v', t, w, q: audit, profile, name, ids, board: board.data, names: who.data && who.data.names ? who.data.names : new Map() })]
+  const body = [agTop(t, `← ${t.agBack}`, agBackToList, profile ? agRefresh : null)]
+
+  if (!profile) body.push(h('p', { key: 'no', role: 'status', style: bold }, t.agNone))
+  else if (roster.isError && !roster.data) body.push(failed(t, 'e', 'agRosterError', roster.error, warn))
+  else {
+    if (roster.isError) body.push(h('p', { key: 'st', role: 'status', style: warn }, t.stale))
+
+    body.push(
+      h('section', { key: 'head', 'aria-label': name, style: { display: 'flex', flexWrap: 'wrap', gap: '0.9rem', alignItems: 'flex-start' } },
+        h(Face, { who: profile, name, src: who.data && who.data.faces && who.data.faces.get ? who.data.faces.get(profile) : undefined, size: '4rem' }),
+        h('div', { style: flex('0.25rem', { flex: '1 1 14rem' }) },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' } },
+            h('h1', { dir: 'auto', style: { ...wrap, fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.02em', margin: 0 } }, name),
+            entry ? h('span', { style: { ...chip, color: PRIMARY, textTransform: 'uppercase', fontSize: '0.68rem', background: tint(stateTone(state, unsure), 18) } }, working ? w('WORKING') : state === 'working' || state === 'none' || state === 'waiting' ? (state === 'waiting' ? stateWord(t, 'waiting', unsure) : w('IDLE')) : stateWord(t, state, unsure)) : null,
+            entry && (entry.is_default === true || profile === 'default') ? h('span', { style: { ...chip, ...muted } }, w('Lead')) : null),
+          h('p', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.9rem' } }, (look && look.role) || w('No role is recorded for this profile')),
+          asLink(w('What the system enforces for {name} →', { name }), openControl(profile), w('What the system enforces for {name} →', { name }), { fontWeight: 600, textDecoration: 'underline', fontSize: '0.88rem' })),
+        h('div', { style: { display: 'flex', gap: '0.4rem' } },
+          agIcon('chat', w('Chat with {name}', { name }), act.chat),
+          agIcon('manage', w('Manage {name}\'s profile', { name }), entry ? () => setManaging(!managing) : null, managing ? 'true' : 'false'),
+          agIcon('more', w('Gateway and dispatch details'), () => setMore(!more), more ? 'true' : 'false'))),
+      more ? h('section', { key: 'det', 'aria-label': w('Gateway and dispatch details'), style: { ...line, padding: '0.7rem', ...flex('0.3rem') } },
+        h('span', { style: { ...chip, alignSelf: 'flex-start' } }, gword),
+        agText(evidence.length ? w('Evidence: {details}', { details: evidence.join('. ') }) : w('No gateway evidence was reported.'), 'ev'),
+        g && g.sources_agree === false ? h('span', { style: { ...chip, alignSelf: 'flex-start' } }, w('Sources disagree')) : null,
+        paused.paused ? h('span', { style: { ...chip, alignSelf: 'flex-start' } }, w('Dispatch paused')) : null,
+        num(paused.held_dispatches) ? agText(w('{n} Mission Control requests are held for this profile.', { n: num(paused.held_dispatches) }, '{n} Mission Control request is held for this profile.'), 'hd') : null,
+        typeof host.navigate === 'function' ? btn(w('New mission for {name}', { name }), () => { NAV.newFor = profile; host.navigate(PROJECTS_PATH) }, 'nm', { ...button, alignSelf: 'flex-start' }) : null) : null,
+      managing && entry ? h(StManage, { key: 'mng', t, w, profile, name, scope, onClose: () => setManaging(false) }) : null,
+      h(AgStats, { key: 'stats', w, tasks, err: boardErr, asks: asksOf, askErr: needs.isError, drafts, runs }),
+      wide ? h('div', { key: 'cols', style: { display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)', gap: '1rem', alignItems: 'start' } }, h('div', { style: flex('1rem') }, mainCol), h('div', { style: flex('1rem') }, side)) : h('div', { key: 'cols', style: flex('0.75rem') }, ...mainCol, ...side),
+      consoleUrl ? h('p', { key: 'full', style: { margin: 0 } }, agOpenConsole(consoleUrl, t)) : h('p', { key: 'full', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, t.officeNoAddr))
+  }
+
+  return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '1.25rem clamp(0.5rem, 3vw, 1.5rem)' }) }, h('div', { style: flex('0.75rem', { width: '100%', maxWidth: '84rem', marginInline: 'auto' }) }, ...body))
+}
+// The agent's screen is Hermes' own (the app's Screen tab in a chat with the agent, with Take over and Hand back there); this page does not stream or take control. It names the agent's state, opens the chat
+// (and brings the Screen tab forward if the app already has one open for this agent) and says where the Screen is.
+function WatchPage() {
+  const t = useLang()
+  const w = t.w
+  const scope = useScope()
+  const profile = agentOf()
+  const roster = agQuery('roster', profile, scope, () => rosterOnce(scope, 'agent'))
+  const who = agQuery('crew', profile, scope, () => crew().catch(() => ({ names: new Map(), faces: FACES, looks: new Map() })))
+  const base = agQuery('addr', profile, scope, () => addr())
+  const screen = agQuery('screen', profile, scope, () => agScreen(profile))
+  const entry = roster.data && Array.isArray(roster.data.profiles) ? roster.data.profiles.find(p => isObj(p) && p.name === profile) : null
+  const look = who.data && who.data.looks && who.data.looks.get ? who.data.looks.get(profile) : null
+  const name = (look && look.label) || (entry && text(entry.display_name).trim()) || cap1(profile)
+  const working = Boolean(entry && isObj(entry.live) && entry.live.status === 'working')
+  const open = () => {
+    try { if (typeof host.revealPane === 'function') host.revealPane(`plugin-workspace:hermes-bots:screen:${profile}`) } catch (err) { /* no such tab */ }
+
+    if (typeof host.newChat === 'function' && !answering()) Promise.resolve().then(() => host.newChat(profile)).catch(() => undefined)
+  }
+  const consoleUrl = base.data && profile ? agentUrl(base.data, profile) : null
+  const body = [agTop(t, `← ${t.agBackAgent(name)}`, profile ? agBackToAgent(profile) : agBackToList, null)]
+
+  if (!profile) body.push(h('p', { key: 'no', role: 'status', style: bold }, t.agNone))
+  else if (roster.isError && !roster.data) body.push(failed(t, 'e', 'agRosterError', roster.error, warn))
+  else {
+    body.push(
+      h('h1', { key: 'h', dir: 'auto', style: { ...wrap, fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.02em', margin: 0 } }, w('{name}\'s computer', { name })),
+      h('div', { key: 'bar', style: { ...line, background: CARD, padding: '0.8rem', ...flex('0.5rem') } },
+        ...AgComputer({ t, w, name, working, profile, q: screen, bare: true }).filter(x => !(x && x.key === 'img')),
+        agText(typeof host.newChat === 'function' ? t.agScreenIn(name) : t.agScreenNoChat, 'i'),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' } },
+          typeof host.newChat === 'function' ? btn(t.agOpenScreen(name), open, 'os', { ...button, fontWeight: 600 }) : null,
+          btn(w('Refresh'), agRefresh, 'rf', button),
+          consoleUrl ? agOpenConsole(consoleUrl, t) : null)),
+      h('div', { key: 'stage', role: 'img', 'aria-label': w('{name}\'s computer', { name }), style: { ...line, background: '#000', minHeight: 'clamp(10rem, 40vh, 24rem)', display: 'grid', placeItems: 'center', padding: '1rem' } },
+        screen.data && screen.data.thumb ? h('img', { src: screen.data.thumb, alt: '', style: { maxWidth: '100%', maxHeight: 'clamp(10rem, 60vh, 40rem)', display: 'block' } }) : h('span', { style: { color: '#bbb', fontSize: '0.85rem', textAlign: 'center', maxWidth: '28rem' } }, t.agScreenStage)),
+      screen.data && screen.data.thumb ? h('p', { key: 'still', style: { ...muted, margin: 0, fontSize: '0.78rem', textAlign: 'center' } }, t.agStill) : null)
+  }
+
+  return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '1.25rem clamp(0.5rem, 3vw, 1.5rem)' }) }, h('div', { style: flex('0.75rem', { width: '100%', maxWidth: '84rem', marginInline: 'auto' }) }, ...body))
+}
+const agNames = (list, none) => {
+  const names = isObj(list) && Array.isArray(list.names) ? list.names.map(text) : []
+  const pats = isObj(list) && Array.isArray(list.patterns) ? list.patterns.map(text) : []
+
+  return [...names, ...pats].filter(Boolean).join(', ') || none
+}
+// What the system enforces for one agent, from GET /control?agent=: the settings it is held to and the rules it is only told. Read-only, as in the console.
+function ControlPage() {
+  const t = useLang()
+  const w = t.w
+  const scope = useScope()
+  const profile = agentOf()
+  const q = agQuery('control', profile, scope, () => get(`/control?agent=${enc(profile)}`))
+  const who = agQuery('crew', profile, scope, () => crew().catch(() => ({ names: new Map(), faces: FACES, looks: new Map() })))
+  const look = who.data && who.data.looks && who.data.looks.get ? who.data.looks.get(profile) : null
+  const name = (look && look.label) || cap1(profile)
+  const body = [agTop(t, `← ${t.agBackAgent(name)}`, profile ? agBackToAgent(profile) : agBackToList, null)]
+  const fact = (k, term, kids) => h('div', { key: k, style: flex('0.15rem') }, h('dt', { style: { ...microLabel } }, term), h('dd', { dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.85rem' } }, kids))
+  const notRead = (k, part) => agText(isObj(part) && part.reason ? w('Not read: {reason}.', { reason: text(part.reason) }) : w('Not read.'), k)
+
+  body.push(h('h1', { key: 'h', dir: 'auto', style: { ...wrap, fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.02em', margin: 0 } }, w('What the system enforces for {name} →', { name }).replace(/\s*→$/, '')))
+
+  if (!profile) body.push(h('p', { key: 'no', role: 'status', style: bold }, t.agNone))
+  else if (q.isError && !q.data) body.push(failed(t, 'e', 'agControlError', q.error, warn))
+  else if (!q.data) body.push(agText(w('Reading'), 'r'))
+  else {
+    const a = q.data
+    const e = isObj(a.enforced) ? a.enforced : null
+    const c = isObj(a.console) ? a.console : {}
+    const told = isObj(a.instructed) ? a.instructed : null
+    const pk = isObj(c.passkey) ? c.passkey : {}
+    const tool = isObj(e) && isObj(e.toolsets) ? e.toolsets : {}
+    const mcp = isObj(e) && isObj(e.mcp_servers) ? e.mcp_servers : {}
+    const ap = isObj(e) && isObj(e.approvals) ? e.approvals : {}
+    const md = isObj(e) && isObj(e.model) ? e.model : {}
+    const lk = isObj(e) && isObj(e.locked_skills) ? e.locked_skills : {}
+    const rules = told && isObj(told.locked_skill_rules) ? told.locked_skill_rules : null
+    const craft = told && isObj(told.craft_skills) ? told.craft_skills : null
+    const riskWord = r => (r === 'destructive_local' ? w('Cannot be undone') : r === 'external_write' ? w('Writes outside Hermes') : r === 'native_mutation' ? w('Changes Hermes itself') : text(r))
+
+    body.push(
+      agBox('en', w('Enforced by the system'), e ? [
+        agText(w('The agent cannot do otherwise.'), 'sub'),
+        h('dl', { key: 'dl', style: flex('0.6rem', { margin: 0 }) },
+          fact('ts', w('Toolsets'), (Array.isArray(tool.platforms) && tool.platforms.length ? tool.platforms.filter(isObj).map(p => h('div', { key: text(p.platform) }, `${text(p.platform)}: ${agNames(p, w('None.'))}`)) : w('None is set.')).concat([h('div', { key: 'off', style: muted }, w('Turned off: {names}', { names: agNames(tool.disabled, w('None.')) }))])),
+          fact('mc', w('MCP servers'), Array.isArray(mcp.servers) && mcp.servers.length ? mcp.servers.filter(isObj).map(s => h('div', { key: text(s.name) }, `${text(s.name)}: ${s.enabled ? w('on') : w('off')}${s.include ? ` · ${w('allowed tools: {names}', { names: agNames(s.include, w('none')) })}` : ''}${s.exclude ? ` · ${w('blocked tools: {names}', { names: agNames(s.exclude, w('none')) })}` : ''}`)) : w('None.')),
+          fact('ap', w('Hermes approvals'), `${w('Mode: {mode}.', { mode: text(ap.mode) || w('not set') })} ${typeof ap.command_allowlist_count === 'number' ? w('{n} commands on the allow-list.', { n: ap.command_allowlist_count }, '{n} command on the allow-list.') : w('No allow-list is set.')}`),
+          fact('md', w('Model'), md.default ? (md.provider ? w('{model} via {provider}', { model: text(md.default), provider: text(md.provider) }) : text(md.default)) : w('Not set.')),
+          fact('lk', w('Locked skills'), lk.read ? agNames(lk, w('None.')) : w('Not read.')))
+      ] : [notRead('nr', a.config)]),
+      agBox('cn', w('Waits for your approval'), [
+        Array.isArray(c.proposal_kinds) && c.proposal_kinds.length ? h('ul', { key: 'l', style: flex('0.3rem', { margin: 0, padding: 0 }) }, c.proposal_kinds.filter(isObj).map(g => h('li', { key: text(g.risk), dir: 'auto', style: { listStyle: 'none', fontSize: '0.85rem', ...wrap } }, `${riskWord(g.risk)}: ${(Array.isArray(g.kinds) ? g.kinds : []).map(text).join(', ')}`))) : agText(w('Not read.'), 'nr'),
+        fact('pk', w('Passkey'), typeof pk.required === 'boolean' ? `${w('Approvals need your passkey: {answer}.', { answer: pk.required ? w('yes') : w('no') })} ${Array.isArray(pk.always_kinds) && pk.always_kinds.length ? w('Always behind it: {kinds}.', { kinds: pk.always_kinds.map(text).join(', ') }) : w('Nothing is always behind it.')}` : w('Not read.'))
+      ]),
+      agBox('in', w('Rules in text'), told ? [
+        agText(w('The agent is told. Nothing stops it doing otherwise.'), 'sub'),
+        h('dl', { key: 'dl', style: flex('0.6rem', { margin: 0 }) },
+          fact('lr', w('Locked skills\' rules'), rules && rules.read ? (Array.isArray(rules.listed) && rules.listed.length ? rules.listed.filter(isObj).map(r => h('div', { key: text(r.skill) }, h('strong', null, text(r.skill)), r.read ? h('ul', { style: { margin: '0.1rem 0 0', paddingInlineStart: '1.1rem' } }, (Array.isArray(r.headings) ? r.headings : []).map((x, i) => h('li', { key: i, dir: 'auto' }, text(x)))) : h('span', null, ` ${w('Not read.')}`))) : w('None.')) : w('Not read.')),
+          fact('cs', w('Craft skills'), craft && craft.read ? agNames(craft, w('None.')) : w('Not read.')))
+      ] : [notRead('nr', a.config)]))
+  }
+
+  return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '1.25rem clamp(0.5rem, 3vw, 1.5rem)' }) }, h('div', { style: flex('0.75rem', { width: '100%', maxWidth: '60rem', marginInline: 'auto' }) }, ...body))
+}
+Object.assign(STRINGS.en, {
+  agBack: 'Back to your squad',
+  agBackAgent: n => `Back to ${n}`,
+  agOpenMc: 'Open in Mission Control',
+  agNone: 'No agent was chosen.',
+  agRosterError: 'This agent could not be read right now.',
+  agControlError: 'What the system enforces could not be read right now.',
+  agErr: (what, why) => `${what} could not be read: ${why}`,
+  agIdle: n => `${n} is not using it right now.`,
+  agScreenIn: n => `Press Open ${n}’s screen: a chat opens, and the live view is in its Screen tab.`,
+  agStill: 'Still picture',
+  agScreenNoChat: 'Open a chat with this agent in the app, then its Screen tab.',
+  agOpenScreen: n => `Open ${n}’s screen`,
+  agScreenStage: 'The live screen is in the Screen tab of the chat.'
+})
+Object.assign(STRINGS.nl, {
+  agBack: 'Terug naar het team',
+  agBackAgent: n => `Terug naar ${n}`,
+  agOpenMc: 'Openen in Mission Control',
+  agNone: 'Er is geen agent gekozen.',
+  agRosterError: 'Deze agent kon nu niet worden gelezen.',
+  agControlError: 'Wat het systeem afdwingt kon nu niet worden gelezen.',
+  agErr: (what, why) => `${what} kon niet worden gelezen: ${why}`,
+  agIdle: n => `${n} gebruikt het nu niet.`,
+  agScreenIn: n => `Druk op Scherm van ${n} openen: er opent een chat, en het livebeeld staat in het tabblad Scherm.`,
+  agStill: 'Stilstaand beeld',
+  agScreenNoChat: 'Open in de app een chat met deze agent om het scherm te zien.',
+  agOpenScreen: n => `Scherm van ${n} openen`,
+  agScreenStage: 'Het live scherm staat in het tabblad Scherm van de chat.'
+})
+Object.assign(STRINGS.fr, {
+  agBack: 'Retour à l’équipe',
+  agBackAgent: n => `Retour à ${n}`,
+  agOpenMc: 'Ouvrir dans Mission Control',
+  agNone: 'Aucun agent n’a été choisi.',
+  agRosterError: 'Impossible de lire cet agent pour le moment.',
+  agControlError: 'Impossible de lire ce que le système impose pour le moment.',
+  agErr: (what, why) => `${what} n’a pas pu être lu : ${why}`,
+  agIdle: n => `${n} ne l’utilise pas en ce moment.`,
+  agScreenIn: n => `Appuyez sur Ouvrir l’écran de ${n} : une discussion s’ouvre, et la vue en direct est dans son onglet Écran.`,
+  agStill: 'Image fixe',
+  agScreenNoChat: 'Ouvrez dans l’app une discussion avec cet agent pour voir son écran.',
+  agOpenScreen: n => `Ouvrir l’écran de ${n}`,
+  agScreenStage: 'L’écran en direct est dans l’onglet Écran de la discussion.'
+})
+Object.assign(X.nl, {
+    'Passkey': 'Passkey',
+    'Approvals need your passkey: {answer}.': 'Goedkeuringen vragen om jouw passkey: {answer}.',
+    'removed a Face ID passkey': 'verwijderde een Face ID-passkey',
+    'changed passkey unlock for': 'wijzigde ontgrendelen met passkey voor'
+})
+Object.assign(X.fr, {
+    'Passkey': 'Clé d’accès',
+    'Approvals need your passkey: {answer}.': 'Les approbations demandent votre clé d’accès : {answer}.',
+    'removed a Face ID passkey': '[a] supprimé une clé d’accès Face ID',
+    'changed passkey unlock for': '[a] modifié le déverrouillage de'
+})
+// <<< agent-page
+
 export default {
   id: ID,
   name: `Mission Control${SUFFIX}`,
@@ -6581,6 +8699,12 @@ export default {
       attempt(() => ctx.register({ id: 'overview-page', area: ROUTES_AREA, title: STRINGS[browserLang()].projectsTitle + SUFFIX, data: { path: OVERVIEW_PATH }, render: () => h(OverviewPage, null) }))
 
       attempt(() => ctx.register({ id: 'card-page', area: ROUTES_AREA, title: STRINGS[browserLang()].cardTitle + SUFFIX, data: { path: CARD_PATH }, render: () => h(CardPage, null) }))
+
+      attempt(() => ctx.register({ id: 'agent-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: AGENT_PATH }, render: () => h(AgentPage, null) }))
+
+      attempt(() => ctx.register({ id: 'agent-watch-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: WATCH_PATH }, render: () => h(WatchPage, null) }))
+
+      attempt(() => ctx.register({ id: 'agent-control-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: CONTROL_PATH }, render: () => h(ControlPage, null) }))
 
       attempt(() => ctx.register({ id: 'squad-page', area: ROUTES_AREA, title: STRINGS[browserLang()].squadTitle + SUFFIX, data: { path: SQUAD_PATH }, render: () => h(SquadPage, null) }))
 
