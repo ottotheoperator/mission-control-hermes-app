@@ -12,6 +12,7 @@ Most of what it shows is read only. It changes things in these ways, each only w
 - **Your answer to a question marked as a fact question**, in your own words or one of the options offered. You see the exact text first, then have 8 seconds to undo. These answers need **no passkey**. Be aware that the agent asking decides how its question is marked, so read it before you answer. The console limits how many can be sent this way, records each one, and tells you by message when a message channel is set up.
 - **The Projects board**: move a card (from its menu, or by dragging), edit it, assign it, set priority and labels, comment (a comment that answers a card waiting on you stays in the console), archive or delete it (you confirm first and have 8 seconds to undo), and stage a new card, which you approve in Mission Control. The console decides each one with your normal sign-in and records it. Moving a card out of Blocked, Triage, Scheduled or Done, or handing over a blocked card, needs **no passkey**; these are limited to 10 per 10 minutes and 60 a day, recorded, and told to you by message when a message channel is set up. A card that was waiting for your approval can be moved on this way; that records no approval.
 - **Waiting for you**: nudge, park or discard a stuck mission or a blocked question, mark a stuck mission as fine, and reject an approval request (you see the exact payload first, then have 8 seconds to undo). Approving, and anything else the console protects with your passkey, stays in the browser, with a key mark and a line saying why.
+- **Later** on a waiting item (tomorrow, Monday or in a week): it leaves the list and the count and comes back by itself, with **Undo** and a Put off list. It answers nothing, and it is not offered for approvals or high-priority items.
 - **Projects**: watch or stop watching a card, and add a new note to a project's Overview.
 - **Restore and Delete forever** of a card in Archived or Trash, and **Edit About** on a project's Overview. These need **no passkey**. Restore never asks for the passkey, whatever the card was before it was archived; the message you get says when it was blocked or done. Delete forever works on an archived or trashed card and asks you to type the word delete. The console limits Restore and Delete forever to 10 per 10 minutes, records each one, and tells you by message when a message channel is set up.
 - **An agent's settings** (its page): turn skills and connected tools on or off, change the description or the model, and propose a change to its SOUL file, which you then approve in Mission Control with your passkey.
@@ -19,6 +20,10 @@ Most of what it shows is read only. It changes things in these ways, each only w
 Approvals, access requests, actions and proposals are not done here, and neither is any comment or action the console protects with your passkey. Each is a button that opens the console in your browser, where the usual passkey rules apply.
 
 "Discuss with" puts a draft in a new chat in the app. It is not sent until you send it.
+
+## In the background
+
+With notifications on (the switch is at the foot of Home), the page reads the waiting list about every 90 seconds while the Hermes app is running, and shows a notification for a new item. It only reads. It cannot tell whether Hermes' own plugin notifications setting is off, so leave that on. The page also adds entries to the command palette and a **Team** panel that opens only when you ask for it.
 
 ## Install
 

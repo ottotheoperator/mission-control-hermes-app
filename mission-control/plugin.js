@@ -1,4 +1,4 @@
-// page-version: 1.21.0 (raise with every change, or the app offers no update)
+// page-version: 1.22.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with narrow exceptions. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -26,7 +26,7 @@ import { createElement as h, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.21.0' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.22.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -873,6 +873,217 @@ const langOf = code => {
 }
 
 
+// The words of the screens of M624 to M629 in the three languages; the console has no text for them, so they are not catalog rows.
+Object.assign(STRINGS.en, {
+  workIdle: 'Nobody is working right now.',
+  workOne: a => `${a} is working.`,
+  workTwo: (a, b) => `${a} and ${b} are working.`,
+  workMany: (a, b, n) => `${a}, ${b} and ${n} ${n === 1 ? 'other' : 'others'} are working.`,
+  needN: n => `${n} ${n === 1 ? 'thing needs' : 'things need'} you.`,
+  needNone: 'Nothing needs you.',
+  needAtLeast: n => `At least ${n} ${n === 1 ? 'thing needs' : 'things need'} you.`,
+  waitingFor: v => `waiting ${v}`,
+  holdsUp: n => `holds up ${n} ${n === 1 ? 'card' : 'cards'}`,
+  topOne: 'Start with this one',
+  topMany: n => `Start with these ${n}`,
+  allWaiting: n => `All ${n} waiting →`,
+  openItem: v => `Open ${v}`
+})
+Object.assign(STRINGS.nl, {
+  workIdle: 'Er is nu niemand aan het werk.',
+  workOne: a => `${a} is aan het werk.`,
+  workTwo: (a, b) => `${a} en ${b} zijn aan het werk.`,
+  workMany: (a, b, n) => `${a}, ${b} en nog ${n} zijn aan het werk.`,
+  needN: n => `${n} ${n === 1 ? 'ding wacht' : 'dingen wachten'} op je.`,
+  needNone: 'Er wacht niets op je.',
+  needAtLeast: n => `Er ${n === 1 ? 'wacht' : 'wachten'} minstens ${n} ${n === 1 ? 'ding' : 'dingen'} op je.`,
+  waitingFor: v => `wacht ${v}`,
+  holdsUp: n => `houdt ${n} ${n === 1 ? 'kaart' : 'kaarten'} tegen`,
+  topOne: 'Begin met deze',
+  topMany: n => `Begin met deze ${n}`,
+  allWaiting: n => `Alle ${n} wachtende →`,
+  openItem: v => `${v} openen`
+})
+Object.assign(STRINGS.fr, {
+  workIdle: 'Personne ne travaille en ce moment.',
+  workOne: a => `${a} travaille.`,
+  workTwo: (a, b) => `${a} et ${b} travaillent.`,
+  workMany: (a, b, n) => `${a}, ${b} et ${n} ${n === 1 ? 'autre' : 'autres'} travaillent.`,
+  needN: n => `${n} ${n === 1 ? 'chose vous attend' : 'choses vous attendent'}.`,
+  needNone: 'Rien ne vous attend.',
+  needAtLeast: n => `Au moins ${n} ${n === 1 ? 'chose vous attend' : 'choses vous attendent'}.`,
+  waitingFor: v => `attend depuis ${v}`,
+  holdsUp: n => `bloque ${n} ${n === 1 ? 'carte' : 'cartes'}`,
+  topOne: 'Commencez par celle-ci',
+  topMany: n => `Commencez par ces ${n}`,
+  allWaiting: n => `Les ${n} en attente →`,
+  openItem: v => `Ouvrir ${v}`
+})
+Object.assign(STRINGS.en, {
+  noteAnswer: who => `${who} needs your answer`,
+  noteApproval: who => `${who} needs your approval`,
+  noteMany: n => `${n} things need you`,
+  noteNames: names => `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} waiting`,
+  noteWho: (names, n) => `${names} and ${n} more are waiting`,
+  noteIsOn: 'Mac notifications for new items are on. They arrive while you are in another app; inside Hermes you get a short message. Plugin notifications must be on in Hermes’ settings.',
+  holdsMost: v => `${v}, the most`,
+  whyOldest: 'waiting longest',
+  putOffN: n => `${n} put off`,
+  putOffLink: n => `Put off (${n})`,
+  laterStub: (title, d) => `Put off until ${d}: ${title}`,
+  laterUndo: 'Undo',
+  laterHere: d => `You put this off until ${d}. It comes back by itself.`,
+  noteIsOff: 'Mac notifications for new items are off.',
+  noteTurnOn: 'Turn on',
+  noteTurnOff: 'Turn off',
+  noteFailed: 'The last check for new items failed; it is tried again.'
+})
+Object.assign(STRINGS.nl, {
+  noteAnswer: who => `${who} wacht op je antwoord`,
+  noteApproval: who => `${who} wacht op je akkoord`,
+  noteMany: n => `${n} dingen wachten op je`,
+  noteNames: names => `${names.join(', ')} ${names.length === 1 ? 'wacht' : 'wachten'}`,
+  noteWho: (names, n) => `${names} en nog ${n} wachten`,
+  noteIsOn: 'Mac-meldingen voor nieuwe zaken staan aan. Ze komen als je in een andere app zit; in Hermes krijg je een korte melding. Meldingen van plugins moeten in de instellingen van Hermes aanstaan.',
+  holdsMost: v => `${v}, het meest`,
+  whyOldest: 'wacht het langst',
+  putOffN: n => `${n} uitgesteld`,
+  putOffLink: n => `Uitgesteld (${n})`,
+  laterStub: (title, d) => `Uitgesteld tot ${d}: ${title}`,
+  laterUndo: 'Ongedaan maken',
+  laterHere: d => `Je hebt dit uitgesteld tot ${d}. Het komt vanzelf terug.`,
+  noteIsOff: 'Mac-meldingen voor nieuwe zaken staan uit.',
+  noteTurnOn: 'Aanzetten',
+  noteTurnOff: 'Uitzetten',
+  noteFailed: 'De laatste controle op nieuwe zaken mislukte; het wordt opnieuw geprobeerd.'
+})
+Object.assign(STRINGS.fr, {
+  noteAnswer: who => `${who} attend votre réponse`,
+  noteApproval: who => `${who} attend votre accord`,
+  noteMany: n => `${n} choses vous attendent`,
+  noteNames: names => `${names.join(', ')} ${names.length === 1 ? 'attend' : 'attendent'}`,
+  noteWho: (names, n) => `${names} et ${n} autres attendent`,
+  noteIsOn: 'Les notifications Mac pour les nouveautés sont activées. Elles arrivent quand vous êtes dans une autre app\u00a0; dans Hermes, un court message s’affiche. Les notifications des plugins doivent être activées dans les réglages de Hermes.',
+  holdsMost: v => `${v}, le plus`,
+  whyOldest: 'attend depuis le plus longtemps',
+  putOffN: n => `${n} reportés`,
+  putOffLink: n => `Reportés (${n})`,
+  laterStub: (title, d) => `Reporté jusqu’à ${d}\u00a0: ${title}`,
+  laterUndo: 'Annuler',
+  laterHere: d => `Vous avez reporté ceci jusqu’à ${d}. Il reviendra de lui-même.`,
+  noteIsOff: 'Les notifications Mac pour les nouveautés sont désactivées.',
+  noteTurnOn: 'Activer',
+  noteTurnOff: 'Désactiver',
+  noteFailed: 'La dernière vérification a échoué ; une nouvelle tentative suivra.'
+})
+Object.assign(STRINGS.en, {
+  palWaiting: n => `${n} waiting`,
+  palHire: 'Hire a team mate',
+  palManage: 'Manage your staff',
+  palNotify: 'Mac notifications',
+  palOn: 'on',
+  palOff: 'off',
+  palTeam: 'Team panel',
+  palAgent: v => `Open agent: ${v}`,
+  palProject: v => `Open project: ${v}`,
+  palItem: v => `Waiting: ${v}`
+})
+Object.assign(STRINGS.nl, {
+  palWaiting: n => `${n} wachtend`,
+  palHire: 'Teamgenoot aannemen',
+  palManage: 'Je team beheren',
+  palNotify: 'Mac-meldingen',
+  palOn: 'aan',
+  palOff: 'uit',
+  palTeam: 'Teampaneel',
+  palAgent: v => `Agent openen: ${v}`,
+  palProject: v => `Project openen: ${v}`,
+  palItem: v => `Wacht: ${v}`
+})
+Object.assign(STRINGS.fr, {
+  palWaiting: n => `${n} en attente`,
+  palHire: 'Recruter un équipier',
+  palManage: 'Gérer votre équipe',
+  palNotify: 'Notifications Mac',
+  palOn: 'activées',
+  palOff: 'désactivées',
+  palTeam: 'Panneau d’équipe',
+  palAgent: v => `Ouvrir l’agent\u00a0: ${v}`,
+  palProject: v => `Ouvrir le projet\u00a0: ${v}`,
+  palItem: v => `En attente\u00a0: ${v}`
+})
+Object.assign(STRINGS.en, {
+  laterLabel: 'Later:',
+  laterTomorrow: 'Tomorrow',
+  laterMonday: 'Monday',
+  laterWeek: 'In a week',
+  laterTitle: n => `Put off until later (${n})`,
+  laterUntil: d => `until ${d}`,
+  laterBack: 'Bring back now'
+})
+Object.assign(STRINGS.nl, {
+  laterLabel: 'Later:',
+  laterTomorrow: 'Morgen',
+  laterMonday: 'Maandag',
+  laterWeek: 'Over een week',
+  laterTitle: n => `Uitgesteld tot later (${n})`,
+  laterUntil: d => `tot ${d}`,
+  laterBack: 'Nu terughalen'
+})
+Object.assign(STRINGS.fr, {
+  laterLabel: 'Plus tard\u00a0:',
+  laterTomorrow: 'Demain',
+  laterMonday: 'Lundi',
+  laterWeek: 'Dans une semaine',
+  laterTitle: n => `Reportés à plus tard (${n})`,
+  laterUntil: d => `jusqu’à ${d}`,
+  laterBack: 'Ramener maintenant'
+})
+Object.assign(STRINGS.en, {
+  askNow: 'What are you working on right now?',
+  askNeed: 'What do you need from me?',
+  askDone: 'What did you get done today?',
+  teamWorking: 'Working',
+  teamWaiting: 'Waiting',
+  teamStopped: 'Not running',
+  teamIdle: 'Idle',
+  teamUnknown: 'State unknown',
+  teamCards: n => (n === 1 ? '1 open card' : `${n} open cards`),
+  teamAsks: title => `Needs you: ${title}`,
+  teamMore: n => `${n} more`,
+  teamFailed: 'The team could not be read.',
+  teamReading: 'Reading the team'
+})
+Object.assign(STRINGS.nl, {
+  askNow: 'Waar werk je nu aan?',
+  askNeed: 'Wat heb je van mij nodig?',
+  askDone: 'Wat heb je vandaag gedaan?',
+  teamWorking: 'Aan het werk',
+  teamWaiting: 'Wacht',
+  teamStopped: 'Draait niet',
+  teamIdle: 'Niet bezig',
+  teamUnknown: 'Status onbekend',
+  teamCards: n => (n === 1 ? '1 open kaart' : `${n} open kaarten`),
+  teamAsks: title => `Wacht op jou: ${title}`,
+  teamMore: n => `nog ${n}`,
+  teamFailed: 'Het team kon niet worden gelezen.',
+  teamReading: 'Het team wordt gelezen'
+})
+Object.assign(STRINGS.fr, {
+  askNow: 'Sur quoi travaillez-vous en ce moment\u00a0?',
+  askNeed: 'De quoi avez-vous besoin de ma part\u00a0?',
+  askDone: 'Qu’avez-vous terminé aujourd’hui\u00a0?',
+  teamWorking: 'Au travail',
+  teamWaiting: 'En attente',
+  teamStopped: 'Arrêté',
+  teamIdle: 'Inactif',
+  teamUnknown: 'État inconnu',
+  teamCards: n => (n === 1 ? '1 carte ouverte' : `${n} cartes ouvertes`),
+  teamAsks: title => `Vous attend\u00a0: ${title}`,
+  teamMore: n => `${n} de plus`,
+  teamFailed: 'Impossible de lire l’équipe.',
+  teamReading: 'Lecture de l’équipe'
+})
 // The console's own words: the English text is the key and the row is copied from i18n/nl.tsv and i18n/fr.tsv as it stands (a plural row is "one || other", its
 // key the plural English; the one row the console has no text for is the last). tests/test_m579_app_design_parity.py checks every row against the catalogs.
 const X = {
@@ -2816,6 +3027,9 @@ const askOf = (a, own) => {
     proposal: a.source === 'proposal',
     // parity-tickets: what the native Reject, Discard, Park and the payload disclosure need (the server's own fields, never made up here).
     blocked: a.source === 'blocked_task',
+    // M627: what decides whether it can be put off (never a high one, an approval or an access question), and which question the page showed.
+    later: a.source === 'blocked_task' && !high && a.type !== 'approval' && a.type !== 'access',
+    since: Number(a.waiting_since) > 0 ? Number(a.waiting_since) : null,
     pid: text(a.proposal_id).slice(0, 200),
     hash: /^[0-9a-f]{64}$/.test(text(a.payload_hash)) ? text(a.payload_hash) : '',
     canon: cut(text(a.canonical_payload), 20000),
@@ -2912,6 +3126,7 @@ async function tix(key) {
   if (!isObj(a) || !Array.isArray(a.tickets) || (a.stalled !== undefined && !Array.isArray(a.stalled))) throw new Error('the tickets are not a list')
 
   const t = listOf(a.tickets, MAX_TIX, cardOf)
+  const top = listOf([...a.tickets].filter(isObj).sort(startOrder), TOP_ITEMS, cardOf).rows
   const stuck = listOf(a.stalled || [], MAX_STUCK, stuckOf)
 
   const url = t.rows.length || stuck.rows.length ? await addr() : null
@@ -2948,7 +3163,12 @@ async function tix(key) {
     faces().then(f => f.size && patch({ faces: f }), () => null)
   }
 
-  return { owner: true, ...t, stuck, projects, faces: FACES, url, asks, partial: a.complete === false }
+  const later = (Array.isArray(a.later) ? a.later : []).filter(x => isObj(x) && typeof x.ask_id === 'string' && typeof x.ticket_id === 'string').slice(0, 100)
+    .map(x => ({ askId: x.ask_id, ticketId: x.ticket_id, title: cut(text(x.title).trim(), 160), who: text(x.profile).slice(0, 40), until: Number(x.until) || 0 }))
+
+  const open = a.tickets.filter(k => isObj(k) && k.complete !== true)
+
+  return { owner: true, ...t, top, most: onlyTop(open, k => k.blocks), oldest: onlyTop(open, k => k.waited_seconds), later, stuck, projects, faces: FACES, url, asks, partial: a.complete === false }
 }
 
 // The squad: /roster (reads every board: slow poll), /threads, /me and the console address together, then the newest chat's messages. 403 = owner
@@ -3208,7 +3428,7 @@ const poll = () => {
   if (!STOP) {
     STOP = every(() => {
       if (queryClient && !(typeof document === 'object' && document.visibilityState === 'hidden')) {
-        for (const k of ['tickets', 'squad', 'home']) queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' }, { cancelRefetch: false })
+        for (const k of ['tickets', 'squad', 'home', 'working']) queryClient.refetchQueries({ queryKey: [ID, k], type: 'active' }, { cancelRefetch: false })
       }
     }, TIX_EVERY)
   }
@@ -4276,6 +4496,7 @@ function Page() {
     if (ptWhole(tk)) ptWatch(key => tr.some(r => r.card.asks.some(a => a.id === key)) || sr.some(r => r.key === key))
   })
   body.push(h(HoldLine, { key: 'hold', t, w }))
+  if (ok(tk) && tk.later && tk.later.length) body.push(btn(t.putOffLink(tk.later.length), () => document.getElementById && document.getElementById('mc-later-list')?.scrollIntoView(), 'toLater', { ...linkBtn, alignSelf: 'flex-start', color: PRIMARY }))
 
   // Every state says at least one sentence: loading, failed, refused, partial or all clear.
   if (tickets.isError && !tk) body.push(banner('tixError', w('The decision queue could not be read: {error}', { error: causeOf(t, tickets.error) })))
@@ -4290,7 +4511,7 @@ function Page() {
   if (lost) body.push(h('p', { key: 'last', role: 'status', style: bold }, (lost.kind === 'ok' ? t.ansLastOk : lost.kind === 'unsure' ? t.ansLastUnsure : t.ansLastNo)(lost.title || t.untitled)))
 
   // parity-tickets: a press (Park, Discard, Reject, Nudge, It's fine) that ended after its card was gone still says how it ended.
-  const gone = PT.flow && PT.flow.stage === 'result' && !tr.some(r => r.card.asks.some(a => a.id === PT.flow.key)) && !sr.some(r => r.key === PT.flow.key) ? PT.flow : null
+  const gone = PT.flow && PT.flow.stage === 'result' && !JUST.has(PT.flow.key) && !tr.some(r => r.card.asks.some(a => a.id === PT.flow.key)) && !sr.some(r => r.key === PT.flow.key) ? PT.flow : null
 
   if (gone) body.push(h('div', { key: 'ptlast', role: 'status', style: flex('0.2rem') }, h('p', { style: gone.kind === 'ok' ? bold : warn }, gone.kind === 'ok' ? (gone.verb === 'nudge' && gone.said ? gone.said : t.ptDone[gone.verb]) : t[{ fail: 'ptFail', unsure: 'ptUnsure', limit: 'ptLimit', refused: 'ptRefused' }[gone.kind]]), gone.kind === 'ok' || gone.kind === 'unsure' || gone.kind === 'limit' ? null : h('p', { dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.78rem' } }, causeOf(t, gone.cause))))
   if (tStale && (nT || nS)) body.push(h('p', { key: 'stale', role: 'status', style: warn }, t.stale))
@@ -4312,13 +4533,32 @@ function Page() {
 
   if (ok(tk) && UI.labels.size) body.push(h('p', { key: 'hid', role: 'status', style: { ...muted, margin: 0, fontSize: '0.84rem' } }, [hidden ? w('{n} tickets hidden by the label filter.', { n: hidden }, '{n} ticket hidden by the label filter.') : '', w('Stuck missions are not filtered.')].filter(Boolean).join(' ')))
 
+  // "Later" pressed here: the line stays where the card was, by place in the list, or by group and place in the grouped one.
+  const stubs = laterStubs().filter(x => !shown.some(r => r.card.asks.some(a => a.id === x.askId)))
+  const withStubs = (cards, mine) => {
+    const list = [...cards]
+
+    for (const x of [...mine].sort((a, b) => (PLACE.get(a.askId)?.i || 0) - (PLACE.get(b.askId)?.i || 0))) list.splice(PLACE.get(x.askId)?.i || 0, 0, h(LaterStub, { key: `later-${x.askId}`, x, t }))
+
+    return list
+  }
+  const placed = (rows, g) => rows.forEach((r, i) => r.card.asks.forEach(a => PLACE.set(a.id, { g, i })))
+
   if (shown.length && UI.group && tr.some(r => r.card.labels)) {
-    groupsOfRows(shown, tr).forEach((g, i) => body.push(h('section', { key: `g${i}`, 'aria-label': g.name || w('No label'), style: flex('0.6rem') },
+    const groups = groupsOfRows(shown, tr)
+    const lost = stubs.filter(x => !groups.some(g => g.name === PLACE.get(x.askId)?.g))
+
+    if (lost.length) body.push(h('ul', { key: 'lost', style: flex('0.75rem', { margin: 0, padding: 0 }) }, lost.map(x => h(LaterStub, { key: `later-${x.askId}`, x, t }))))
+    groups.forEach((g, i) => placed(g.rows, g.name))
+    groups.forEach((g, i) => body.push(h('section', { key: `g${i}`, 'aria-label': g.name || w('No label'), style: flex('0.6rem') },
       h('h2', { style: { margin: 0, fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'baseline', gap: '0.5rem' } }, g.name || w('No label'), h('span', { style: { ...muted, fontSize: '0.8rem', fontWeight: 500 } }, g.rows.length)),
-      h('ul', { style: flex('0.75rem', { margin: 0, padding: 0 }) }, g.rows.map(card)))))
+      h('ul', { style: flex('0.75rem', { margin: 0, padding: 0 }) }, withStubs(g.rows.map(card), stubs.filter(x => PLACE.get(x.askId)?.g === g.name))))))
     rows.length > shown.length && body.push(btn(w('Show all {n}', { n: rows.length }), redo(() => { UI.show = Infinity }), 'show', { ...button, alignSelf: 'flex-start' }))
-  } else if (shown.length) {
-    body.push(h('ul', { key: 'tl', style: flex('0.75rem', { margin: 0, padding: 0 }) }, shown.map(card)))
+  } else if (shown.length || stubs.length) {
+    const list = withStubs(shown.map(card), stubs)
+
+    placed(shown, '')
+    body.push(h('ul', { key: 'tl', style: flex('0.75rem', { margin: 0, padding: 0 }) }, list))
     rows.length > shown.length && body.push(btn(w('Show all {n}', { n: rows.length }), redo(() => { UI.show = Infinity }), 'show', { ...button, alignSelf: 'flex-start' }))
   }
 
@@ -4333,6 +4573,8 @@ function Page() {
       h('ul', { style: flex('0.75rem', { margin: 0, padding: 0 }) }, stuck.map(r => h(Stuck, { key: r.key, row: r, t, w, base, label: name(r), face: face(r), project: tk.projects && tk.projects.get(r.card.board), color: tk.colors && tk.colors.get(r.card.board) }))),
       tk.stuck.more ? h('p', { style: muted }, t.moreT(tk.stuck.more)) : null))
   }
+
+  if (ok(tk) && tk.later && tk.later.length) body.push(h(LaterList, { key: 'later', rows: tk.later, t, names: tk.names }))
 
   return shell(w('Tickets waiting on you'), w('Each ticket is one thing an agent created and needs from you. A ticket can hold several asks; clear them and the agent continues.'), body, true, url ? btn(t.open, goTo(url), 'open') : null)
 }
@@ -4354,6 +4596,8 @@ function TicketPage() {
   // The send that just ended on this ticket, when its card is gone because the ticket left the list: the line says how it ended, once.
   const lost = id && ANS.last && ANS.last.ticketId === id && !(row && row.card.asks.some(a => (a.fact || a.pick) === ANS.last.askId)) ? ANS.last : null
   const body = []
+  // Put off (from here just now, or earlier): said as that, with the way back, never as gone.
+  const offs = !row && ok(tk) && id ? [...new Map([...laterStubs(), ...(tk.later || [])].filter(x => x.ticketId === id).map(x => [x.askId, x])).values()] : []
   const back = answering() ? null : () => host.navigate(PATH)
   const backBtn = btn(`← ${t.title}`, back, 'back')
 
@@ -4381,6 +4625,11 @@ function TicketPage() {
   else if (!tk) body.push(h('p', { key: 'l', role: 'status', style: muted }, w('Reading the decision queue')))
   else if (!tk.owner) body.push(h('p', { key: 'o', role: 'status', style: muted }, t.ownerTix))
   else if (lost && !row) body.push(h('p', { key: 'last', role: 'status', style: bold }, (lost.kind === 'ok' ? t.ansLastOk : lost.kind === 'unsure' ? t.ansLastUnsure : t.ansLastNo)(lost.title || t.untitled)))
+  else if (!row && offs.length) offs.forEach(x => body.push(h('div', { key: `off-${x.askId}`, role: 'status', style: flex('0.4rem', { ...line, padding: '0.9rem 1rem' }) },
+    h('p', { dir: 'auto', style: { ...bold, ...wrap, margin: 0 } }, x.title || t.untitled),
+    h('p', { style: { ...muted, margin: 0 } }, t.laterHere(x.until ? dayWords(x.until) : '')),
+    h('div', null, act(t.laterBack, bringBack(x), 'back', laterButton)),
+    backFailed(x, t))))
   else if (!row) body.push(h('p', { key: 'g', role: 'status', style: bold }, id ? t.ticketGone : t.ticketNone))
   else {
     if (lost) body.push(h('p', { key: 'last', role: 'status', style: bold }, (lost.kind === 'ok' ? t.ansLastOk : lost.kind === 'unsure' ? t.ansLastUnsure : t.ansLastNo)(lost.title || t.untitled)))
@@ -4388,6 +4637,10 @@ function TicketPage() {
     if (tickets.isError || tk.partial) body.push(h('p', { key: 's', role: 'status', style: warn }, t.stale))
 
     if (!tk.url) body.push(h('p', { key: 'a', role: 'status', style: muted }, t.noAddress))
+
+    const put = laterStubs().filter(x => x.ticketId === id && !row.card.asks.some(a => a.id === x.askId))
+
+    if (put.length) body.push(h('ul', { key: 'put', style: flex('0.5rem', { margin: 0, padding: 0 }) }, put.map(x => h(LaterStub, { key: `later-${x.askId}`, x, t }))))
 
     body.push(h('ul', { key: 'c', style: flex('0.75rem', { margin: 0, padding: 0 }) }, h(Card, { row, t, w, project: tk.projects && tk.projects.get(row.card.board), color: tk.colors && tk.colors.get(row.card.board), face: tk.faces && tk.faces.get(row.who), label: (tk.names && tk.names.get(row.who)) || '', base: tk.url || '', detail: true })))
   }
@@ -7296,13 +7549,14 @@ const PFW = {
 for (const k of ['en', 'nl', 'fr']) Object.assign(STRINGS[k], PFW[k])
 // <<< parity-passkey-free
 
-// >>> parity-tickets-write (M602): the five writes of My Tickets, and nothing else in this block. Each is one ordinary console route with the owner's sign-in, sent once after
+// >>> parity-tickets-write (M602): the writes of My Tickets, and nothing else in this block. Each is one ordinary console route with the owner's sign-in, sent once after
 // one press (Park, Discard and Reject after 8 seconds with an Undo, as the console holds them; Nudge and It's fine at once, as the console sends them), never from a timer
 // of its own, never from a page load, never again by itself. What the console gates behind the passkey (an answer that resumes work, Approve) is never tried here.
 const PT_HOLD = 8
 const PT_LIMIT = 30000
 const PT_ALLOWED = new Set([
   'POST /tickets/{id}/park',
+  'POST /tickets/{id}/later',
   'POST /tickets/{id}/discard',
   'POST /tickets/{id}/acknowledge',
   'POST /kanban/tasks/{id}/nudge',
@@ -7313,7 +7567,7 @@ const PT = { gen: 0, flow: null, timer: null, seq: 0, notes: new Map(), cancelle
 const dotted = path => path.split('?')[0].split('/').some(x => /^\.+$/.test(x))
 // A read that was cut (partial, more rows than were sent, or at the cap) cannot say that an ask left the list.
 const ptWhole = tk => ok(tk) && !tk.partial && !(tk.more > 0) && !(isObj(tk.stuck) && (tk.stuck.more > 0 || tk.stuck.partial)) && !(Array.isArray(tk.rows) && tk.rows.length >= MAX_TIX)
-const ptRoute = (verb, path) => (dotted(path) ? `${verb} /refused` : `${verb} ${path.split('?')[0].replace(/^\/tickets\/[^/]+(?=\/(?:park|discard|acknowledge)$)/, '/tickets/{id}').replace(/^\/kanban\/tasks\/[^/]+(?=\/nudge$)/, '/kanban/tasks/{id}').replace(/^\/proposals\/[^/]+(?=\/reject$)/, '/proposals/{id}')}`)
+const ptRoute = (verb, path) => (dotted(path) ? `${verb} /refused` : `${verb} ${path.split('?')[0].replace(/^\/tickets\/[^/]+(?=\/(?:park|later|discard|acknowledge)$)/, '/tickets/{id}').replace(/^\/kanban\/tasks\/[^/]+(?=\/nudge$)/, '/kanban/tasks/{id}').replace(/^\/proposals\/[^/]+(?=\/reject$)/, '/proposals/{id}')}`)
 // The one place these writes leave this file: one request, no retry.
 async function ptDoor(verb, path, body) {
   if (!PT_ALLOWED.has(ptRoute(verb, path))) throw new Error('this page does not write there')
@@ -7327,6 +7581,7 @@ async function ptDoor(verb, path, body) {
 // What each press sends: the route and the body, exactly.
 const ptSpec = f => {
   if (f.verb === 'park') return ['POST', `/tickets/${enc(f.ticketId)}/park`, { ask_id: f.askId, note: String(f.note || '') }]
+  if (f.verb === 'later' || f.verb === 'back') return ['POST', `/tickets/${enc(f.ticketId)}/later`, { ask_id: f.askId, when: f.verb === 'back' ? 'now' : f.when, ...(f.verb === 'later' ? { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } : null), ...(f.since ? { seen_waiting_since: f.since } : null) }]
   if (f.verb === 'discard') return ['POST', `/tickets/${enc(f.ticketId)}/discard`, { ask_id: f.askId, note: String(f.note || '') }]
   if (f.verb === 'reject') return ['POST', `/proposals/${enc(f.pid)}/reject`, { payload_hash: f.hash }]
   if (f.verb === 'nudge') return ['POST', `/kanban/tasks/${enc(f.task)}/nudge${f.board ? `?board=${enc(f.board)}` : ''}`, { action: 'nudge' }]
@@ -7369,7 +7624,11 @@ async function ptFire(flow) {
     cause = err
   }
 
+  // A reply that comes after a switch of connection or person belongs to the old list: nothing of it is drawn.
   if (flow.gen === PT.gen) {
+    if (kind === 'ok' && flow.verb === 'later') JUST.set(flow.askId, { ticketId: flow.ticketId, title: flow.label, until: isObj(done) ? Number(done.until) || 0 : 0 })
+    if (kind === 'ok' && flow.verb === 'back') JUST.delete(flow.askId)
+
     PT.flow = { ...flow, stage: 'result', kind, cause, said: isObj(done) && typeof done.detail === 'string' ? cut(text(done.detail), 300) : '' }
     tell()
   }
@@ -7401,7 +7660,8 @@ function ptPress(spec) {
   PT.flow = flow
   tell()
 
-  if (flow.verb === 'nudge' || flow.verb === 'acknowledge') ptFire(flow)
+  // M627: "later" and "bring back" go at once too: each undoes the other.
+  if (['nudge', 'acknowledge', 'later', 'back'].includes(flow.verb)) ptFire(flow)
   else ptTick(flow)
 }
 function ptUndo() {
@@ -7414,12 +7674,15 @@ function ptUndo() {
 // Leaving the page or changing the person cancels a hold: nothing is sent after the page is gone; a press already on its way cannot be taken back.
 function ptLeave() {
   ptStop()
+  JUST.clear()
   PT.cancelled = null
 
   if (PT.flow && PT.flow.stage !== 'sending') PT.flow = null
 }
 function ptDrop() {
   PT.gen += 1
+  JUST.clear()
+  PLACE.clear()
   ptStop()
   PT.flow = null
   PT.cancelled = null
@@ -7443,7 +7706,7 @@ const PTS = {
     ptBrowser: 'Opens this ticket in Mission Control, in your browser.',
     ptBrowserEdit: 'Changing the payload is done in Mission Control, in your browser.',
     ptNote: 'Reason (optional)',
-    ptDone: { park: 'Parked. It has left your queue, and nothing picks it up until it is unblocked.', discard: 'Discarded. The agent will not act on it.', reject: 'Rejected. Nothing will be carried out for this payload.', acknowledge: 'Noted: it is fine. Nothing was written to the board.', nudge: 'Nudged.' },
+    ptDone: { park: 'Parked. It has left your queue, and nothing picks it up until it is unblocked.', discard: 'Discarded. The agent will not act on it.', reject: 'Rejected. Nothing will be carried out for this payload.', acknowledge: 'Noted: it is fine. Nothing was written to the board.', nudge: 'Nudged.', later: 'Put off. It comes back by itself; "Later" at the bottom of this page brings it back now.', back: 'Back in your queue.' },
     ptFail: 'It did not go through.',
     ptUnsure: 'No reply came back, so it may have been done. Read the list again before trying once more.',
     ptLimit: 'Too many tries just now. Try again in a little while.',
@@ -7460,7 +7723,7 @@ const PTS = {
     ptBrowser: 'Opent dit ticket in Mission Control, in je browser.',
     ptBrowserEdit: 'De inhoud wijzigen doe je in Mission Control, in je browser.',
     ptNote: 'Reden (optioneel)',
-    ptDone: { park: 'Geparkeerd. Het staat niet meer in je wachtrij en niets pakt het op tot het weer wordt gedeblokkeerd.', discard: 'Weggegooid. De agent gaat er niets mee doen.', reject: 'Geweigerd. Voor deze inhoud wordt niets uitgevoerd.', acknowledge: 'Genoteerd: het is in orde. Er is niets op het bord geschreven.', nudge: 'Aangestuurd.' },
+    ptDone: { park: 'Geparkeerd. Het staat niet meer in je wachtrij en niets pakt het op tot het weer wordt gedeblokkeerd.', discard: 'Weggegooid. De agent gaat er niets mee doen.', reject: 'Geweigerd. Voor deze inhoud wordt niets uitgevoerd.', acknowledge: 'Genoteerd: het is in orde. Er is niets op het bord geschreven.', nudge: 'Aangestuurd.', later: 'Uitgesteld. Het komt vanzelf terug; via "Later" onderaan deze pagina haal je het nu terug.', back: 'Weer in je wachtrij.' },
     ptFail: 'Het is niet gelukt.',
     ptUnsure: 'Er kwam geen antwoord terug, dus het kan gedaan zijn. Lees de lijst opnieuw voordat je het nog eens probeert.',
     ptLimit: 'Even te veel pogingen. Probeer het zo nog eens.',
@@ -7477,7 +7740,7 @@ const PTS = {
     ptBrowser: 'Ouvre ce ticket dans Mission Control, dans votre navigateur.',
     ptBrowserEdit: 'Modifier le contenu se fait dans Mission Control, dans votre navigateur.',
     ptNote: 'Motif (facultatif)',
-    ptDone: { park: 'Mis en attente. Il a quitté votre file et rien ne le reprend tant qu’il n’est pas débloqué.', discard: 'Mis à l’écart. L’agent n’y donnera pas suite.', reject: 'Refusé. Rien ne sera exécuté pour ce contenu.', acknowledge: 'Noté : tout va bien. Rien n’a été écrit sur le tableau.', nudge: 'Relancé.' },
+    ptDone: { park: 'Mis en attente. Il a quitté votre file et rien ne le reprend tant qu’il n’est pas débloqué.', discard: 'Mis à l’écart. L’agent n’y donnera pas suite.', reject: 'Refusé. Rien ne sera exécuté pour ce contenu.', acknowledge: 'Noté : tout va bien. Rien n’a été écrit sur le tableau.', nudge: 'Relancé.', later: 'Reporté. Il revient tout seul ; « Plus tard » en bas de cette page le ramène tout de suite.', back: 'De retour dans votre file.' },
     ptFail: 'Cela n’a pas abouti.',
     ptUnsure: 'Aucune réponse n’est revenue, donc c’est peut-être fait. Relisez la liste avant de réessayer.',
     ptLimit: 'Trop d’essais à l’instant. Réessayez dans un moment.',
@@ -7564,6 +7827,10 @@ function AskActions({ c, row, t, w, name }) {
     h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' } },
       c.kids ? act(w('Discard'), null, 'discard') : act(w('Discard'), off ? null : go('discard'), 'discard'),
       act(w('Park'), off ? null : go('park'), 'park')),
+    // M627: out of the list until a time; the card is not touched.
+    c.later ? h('div', { role: 'group', 'aria-label': t.laterLabel, style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.4rem' } },
+      h('span', { style: { ...muted, fontSize: '0.78rem' } }, t.laterLabel),
+      [['tomorrow', t.laterTomorrow], ['monday', t.laterMonday], ['next_week', t.laterWeek]].map(([when, label]) => act(label, off ? null : () => ptPress({ verb: 'later', key: c.id, ticketId: row.key, askId: c.id, when, since: c.since, label: row.title }), when, laterButton))) : null,
     c.kids ? h('p', { style: { ...muted, margin: 0, fontSize: '0.78rem' } }, w("Can't discard: {n} missions are waiting on this answer. Close it as done, or park it.", { n: c.kids }, "Can't discard: {n} mission is waiting on this answer. Close it as done, or park it.")) : null,
     box ? h('p', { style: { ...muted, margin: 0, fontSize: '0.72rem' } }, w("Discard: {agent} won't act on it. Anything typed above goes with it as the reason.", { agent: name || t.untitled })) : null,
     h(PtState, { id: c.id, t, w }))
@@ -7731,6 +7998,148 @@ function ConsoleStatus({ q, w }) {
 }
 // <<< parity-tickets
 
+
+// M627: what was put off, with the way back. Nothing is drawn when nothing is.
+const laterButton = { ...button, minHeight: tapMin('2rem') }
+// Put off from this page just now: a line stays where the card was (ask id -> what it said), and where each card stood.
+const JUST = new Map()
+const PLACE = new Map()
+const dayWords = until => new Date(until * 1000).toLocaleDateString(browserLang(), { weekday: 'long', day: 'numeric', month: 'short' })
+const bringBack = x => (ptOff() ? null : () => ptPress({ verb: 'back', key: x.askId, ticketId: x.ticketId, askId: x.askId, label: x.title }))
+const laterStubs = () => [...JUST].map(([askId, x]) => ({ askId, ...x }))
+// An Undo or "Bring back now" that did not happen says so where it was pressed.
+const backFailed = (x, t) => {
+  const f = PT.flow
+
+  return f && f.verb === 'back' && f.stage === 'result' && f.kind !== 'ok' && f.key === x.askId
+    ? h('p', { role: 'alert', dir: 'auto', style: { ...warn, ...wrap, margin: 0, flex: '1 1 100%' } }, t[{ fail: 'ptFail', unsure: 'ptUnsure', limit: 'ptLimit', refused: 'ptRefused' }[f.kind]], ' ', causeOf(t, f.cause))
+    : null
+}
+const LaterStub = ({ x, t }) =>
+  h('li', { role: 'status', style: { ...line, listStyle: 'none', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.7rem 1rem' } },
+    h('span', { dir: 'auto', style: { ...wrap, minWidth: 0 } }, t.laterStub(x.title || t.untitled, x.until ? dayWords(x.until) : '')),
+    act(t.laterUndo, bringBack(x), 'undo', laterButton),
+    backFailed(x, t))
+
+function LaterList({ rows, t, names }) {
+  useAnswerFlow()
+
+  if (!rows.length) return null
+
+  return h('section', { id: 'mc-later-list', 'aria-labelledby': 'mc-later', style: flex('0.4rem') },
+    h('h2', { id: 'mc-later', style: { margin: 0, fontSize: '1rem', fontWeight: 700 } }, t.laterTitle(rows.length)),
+    h('ul', { style: flex('0.4rem', { margin: 0, padding: 0, listStyle: 'none' }) }, rows.map(x => h('li', { key: x.askId, style: { ...line, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.6rem 0.8rem' } },
+      h('div', { style: flex('0.15rem', { flex: '1 1 14rem', minWidth: 0 }) },
+        h('button', { type: 'button', dir: 'auto', style: { ...linkBtn, ...wrap, padding: 0, whiteSpace: 'normal', textAlign: 'start', alignSelf: 'flex-start', textDecoration: 'underline', fontWeight: 600, color: PRIMARY }, ...ring, onClick: () => openTicket(x.ticketId) }, x.title || t.untitled),
+        h('span', { style: { ...muted, fontSize: '0.8rem' } }, [x.who ? officeLabel('', (names && names.get(x.who)) || '', x.who) : '', x.until ? t.laterUntil(dayWords(x.until)) : ''].filter(Boolean).join(' · '))),
+      act(t.laterBack, bringBack(x), 'back', laterButton)))))
+}
+// M624: Home opens with one sentence (who is working, how many things need you) and the three waiting items that come first, each with why. The order is the
+// server's own (high first, then newest), so Home, Waiting and the console agree. "Who is working" is the roster read only; when it is unknown the clause is left out.
+const TOP_ITEMS = 3
+
+// Who is working, from GET /roster alone (one read shared with the squad page). null = not known (failed, partial or a state that cannot be read).
+async function workingRead(scope) {
+  const r = await rosterOnce(scope, 'home')
+
+  if (!isObj(r) || !Array.isArray(r.profiles)) throw new Error('the team read got no list')
+
+  const people = r.profiles.filter(p => isObj(p) && typeof p.name === 'string' && p.name)
+  const states = people.map(p => squadStateOf(p.live, p.gateway))
+
+  // The same read is the team panel's: each person, their state and their open cards (null = not known).
+  const team = people.map((p, i) => ({ id: p.name, name: officeLabel('', p.display_name, p.name), state: states[i], open: isObj(p.open_work) && p.open_work.available !== false && Number.isInteger(p.open_work.count) ? p.open_work.count : null }))
+
+  if (r.complete === false || states.includes('unknown')) return { names: null, people: team }
+
+  return { names: team.filter(p => p.state === 'working').map(p => p.name), people: team }
+}
+
+const useWorking = () => {
+  const scope = useScope()
+
+  useEffect(poll, [])
+
+  return useQuery({ queryKey: [ID, 'working', scope], queryFn: () => workingRead(scope), staleTime: 60000, refetchOnWindowFocus: false, retry: 0 })
+}
+
+// "Mira and Teun are working." / "Mira, Teun and 2 others are working." / nothing when unknown.
+const workingLine = (t, names) => {
+  if (!names) return ''
+  if (!names.length) return t.workIdle
+  if (names.length === 1) return t.workOne(names[0])
+  if (names.length === 2) return t.workTwo(names[0], names[1])
+
+  return t.workMany(names[0], names[1], names.length - 2)
+}
+
+// The three: marked high first, then what holds up the most, then what has waited longest; each row's why-line says which.
+const startOrder = (a, b) => (b.priority === 'high') - (a.priority === 'high') || (Number(b.blocks) || 0) - (Number(a.blocks) || 0) || (Number(b.waited_seconds) || 0) - (Number(a.waited_seconds) || 0)
+
+// The one ticket that alone has the highest of something, or '' on a tie: "the most" and "waiting longest" are said of nobody else.
+const onlyTop = (list, of) => {
+  const best = list.reduce((m, k) => Math.max(m, Number(of(k)) || 0), 0)
+  const at = best > 0 ? list.filter(k => Number(of(k)) === best) : []
+
+  return at.length === 1 ? String(at[0].id) : ''
+}
+
+// The sentence. "Nothing needs you" only when the tickets were read whole; a partial or old read says "at least".
+function Headline({ tk, sure, err, working, t }) {
+  const n = tk ? tk.total : 0
+  const part = workingLine(t, working)
+  let need = ''
+
+  if (tk && !err) need = sure ? (n ? t.needN(n) : t.needNone) : n ? t.needAtLeast(n) : ''
+
+  const off = tk && !err && tk.later && tk.later.length ? t.putOffN(tk.later.length) : ''
+
+  return part || need
+    ? h('p', { role: 'status', dir: 'auto', style: { ...wrap, margin: 0, fontSize: '1.15rem', fontWeight: 500 } }, part, part && need ? ' ' : '', need ? h('strong', { style: { color: n ? ORANGE : 'inherit' } }, need) : null,
+        off ? h('span', { style: { ...muted, fontSize: '0.9rem', marginInlineStart: '0.5rem' } }, off) : null)
+    : null
+}
+
+// Why an item is where it is: high (the agent's mark), how long it has waited, what it holds up, its project.
+function TopItem({ row, tk, t, w, last }) {
+  const name = (tk.names && tk.names.get(row.who)) || row.who
+  const c = row.card
+  const why = c.asks.find(a => a.high && a.why)
+  const bits = [
+    name,
+    row.key === tk.oldest ? t.whyOldest : '',
+    row.at > 0 ? t.waitingFor(dur(t, Math.max(0, Date.now() / 1000 - row.at))) : '',
+    c.blocks > 0 ? (row.key === tk.most ? t.holdsMost(t.holdsUp(c.blocks)) : t.holdsUp(c.blocks)) : '',
+    (tk.projects && tk.projects.get(c.board)) || ''
+  ].filter(Boolean)
+  const go = ticketGo(row.key)
+
+  return h('li', { style: { listStyle: 'none', display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap', padding: '0.8rem 1rem', borderBottom: last ? 0 : STROKE } },
+    h(Face, { who: row.who || '?', name: name || '?', src: tk.faces && tk.faces.get(row.who) }),
+    h('div', { style: flex('0.15rem', { flex: '1 1 14rem' }) },
+      h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '0.95rem' } }, row.title || t.untitled),
+      h('span', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.15rem 0.5rem', alignItems: 'baseline' } },
+        c.high && h('span', { style: high }, t.high),
+        h('span', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.76rem' } }, bits.join(' · '))),
+      why ? h('span', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.76rem' } }, why.why) : null),
+    go ? h('button', { type: 'button', style: { ...button, minHeight: tapMin('2.1rem') }, 'aria-label': t.openItem(row.title || t.untitled), ...ring, onClick: go }, t.view) : null)
+}
+
+function TopThree({ tk, t, w, go }) {
+  const rows = tk.top || tk.rows.slice(0, TOP_ITEMS)
+  const S = tk.stuck.total
+  const A = tk.asks
+  const T = tk.total
+  const line = [
+    A === null || A === T ? '' : w(T === 1 ? '{asks} across it.' : '{asks} across them.', { asks: w('{n} asks', { n: A }, '{n} ask') }),
+    S ? w(S === 1 ? 'And {n} mission is stuck: nothing has moved it for days.' : 'And {n} missions are stuck: nothing has moved them for days.', { n: S }) : ''
+  ].filter(Boolean).join(' ')
+
+  return block('top', rows.length === 1 ? t.topOne : t.topMany(rows.length), [
+    h('ul', { key: 'r', style: listBox }, rows.map((r, i) => h(TopItem, { key: r.key, row: r, tk, t, w, last: i === rows.length - 1 }))),
+    line ? h('p', { key: 'l', style: quiet2 }, line) : null
+  ], btn(t.allWaiting(T), go, 'all', { ...linkBtn, color: PRIMARY, fontWeight: 700 }))
+}
 // Home: the console's Home without its composer, a block each; a block that fails says one quiet line and the others still show.
 // The brief shows three entries a section and cuts each at 160 characters until the section is opened.
 const LABELS_SHOW = 6
@@ -7748,12 +8157,10 @@ const block = (id, label, children, extra) =>
 const listBox = { border: STROKE, borderRadius: '14px', background: CARD, overflow: 'hidden', margin: 0, padding: 0 }
 const quiet2 = { ...muted, margin: 0, fontSize: '0.875rem' }
 
-// What needs you, in the console's own six states (the lane unread, no count, tickets, only stuck missions, nothing). `go` opens the app's own Waiting page.
+// What needs you when no ticket is drawn above (M624: waiting tickets are TopThree's), in the console's own states (the lane unread, no count, only stuck missions, nothing). `go` opens the app's own Waiting page.
 function NeedsYou({ tk, err, cause, w, t, go, sure, partial }) {
   const T = tk ? tk.total : 0
   const S = tk ? tk.stuck.total : 0
-  const A = tk ? tk.asks : null
-  const H = tk ? tk.rows.filter(r => r.card.high).length : 0
   let tile
   let head
   let line
@@ -7766,25 +8173,19 @@ function NeedsYou({ tk, err, cause, w, t, go, sure, partial }) {
       banner('e', w('The needs-you lane could not be read: {error}', { error: causeOf(t, cause) })))
   }
 
-  const open = primary => h('button', { type: 'button', style: { ...button, flex: 'none', ...(primary ? { background: tint(PRIMARY, 10), borderColor: PRIMARY, fontWeight: 700 } : null) }, ...ring, onClick: go }, w('Open tickets →'))
+  const open = () => h('button', { type: 'button', style: { ...button, flex: 'none' }, ...ring, onClick: go }, w('Open tickets →'))
   const many = (n, key, one) => w(key, { n }, one)
 
   if (!sure && !T && !S) {
     tile = '?'
     head = partial ? t.needsPartial : w('The needs-you count was not reported')
     line = partial ? t.tixPartial : w('The lane answered without a count, so no number is claimed for it.')
-    act = open(false)
-  } else if (T > 0) {
-    tile = String(T)
-    head = many(T, '{n} tickets need your input', '{n} ticket needs your input')
-    line = (A !== null && A !== T ? `${w(T === 1 ? '{asks} across it.' : '{asks} across them.', { asks: many(A, '{n} asks', '{n} ask') })} ` : '') + w('Your agents opened these: an approval, a decision, or an answer only you can give.') +
-      (S ? ` ${w(S === 1 ? 'And {n} mission is stuck: nothing has moved it for days.' : 'And {n} missions are stuck: nothing has moved them for days.', { n: S })}` : '')
-    act = open(true)
+    act = open()
   } else if (S > 0) {
     tile = String(S)
     head = many(S, '{n} stuck missions to look at', '{n} stuck mission to look at')
     line = w(S === 1 ? 'Nothing has moved it for days. No agent is asking you for anything.' : 'Nothing has moved them for days. No agent is asking you for anything.')
-    act = open(false)
+    act = open()
   } else {
     tile = '0'
     clear = true
@@ -7796,7 +8197,6 @@ function NeedsYou({ tk, err, cause, w, t, go, sure, partial }) {
     h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '3.4rem', height: '3.4rem', borderRadius: '12px', background: CARD, boxShadow: `0 1px 3px ${tint(PRIMARY, 10)}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.4rem', fontWeight: 600, color: clear ? T3 : PRIMARY } }, tile),
     h('div', { style: flex('0.3rem', { flex: '1 1 16rem' }) },
       h('h2', { id: 'mc-needs', style: { margin: 0, fontSize: '1rem', fontWeight: 700 } }, head),
-      H > 0 && tile !== '?' ? asLink(h('span', { title: w(H === 1 ? '{n} marked high priority by its agent' : '{n} marked high priority by their agents', { n: H }), style: { ...high, alignSelf: 'flex-start' } }, w('{n} HIGH', { n: H })), go, w('{n} HIGH', { n: H }), { alignSelf: 'flex-start', borderRadius: '5px' }) : null,
       h('p', { dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.83rem' } }, line)),
     act)
 }
@@ -7950,6 +8350,7 @@ function HomePage() {
   const me = useMe()
   const day = useDay()
   const feed = useFeed()
+  const work = useWorking()
   const tk = tickets.data
   const hm = home.data
   const okT = ok(tk)
@@ -7972,14 +8373,23 @@ function HomePage() {
 
   if (tk && !tk.owner) calm('ownerTix')
   else if (!tk && !err) body.push(h('p', { key: 'hl', role: 'status', style: quiet2 }, w('Reading the decision queue')))
-  else body.push(h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, cause: tickets.error, w, t, go: () => host.navigate(PATH), sure, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
+  else {
+    const go = () => host.navigate(PATH)
+    // M624: something waiting is drawn as the three that come first; every other state (nothing, failed, not counted) stays the console's own card.
+    body.push(okT && !err && tk.total > 0
+      ? h(TopThree, { key: 'ny', tk, t, w, go })
+      : h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, cause: tickets.error, w, t, go, sure, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
+  }
 
   body.push(h(Schedule, { key: 'sc', q: day, w, t, base }), h(ConsoleStatus, { key: 'cs', q: home, w }), h(Activity, { key: 'ac', q: feed, w, t, base }), h(Brief, { key: 'br', q: home, w, t, base, rows: okT ? tk.rows : [] }))
-  body.push(openBtn(base || null, t), h('p', { key: 'pv', style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.pageVersion(PAGE_VERSION)))
+  body.push(openBtn(base || null, t), h(NoteSwitch, { key: 'note', t }), hasTeamPanel() ? h('button', { key: 'team', type: 'button', style: { ...linkBtn, color: PRIMARY, alignSelf: 'flex-start' }, ...ring, onClick: openTeam }, t.palTeam) : null, h('p', { key: 'pv', style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.pageVersion(PAGE_VERSION)))
 
   return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '2.25rem 1.5rem' }) },
     h('div', { style: flex('1.25rem', { width: '100%', maxWidth: '84rem', marginInline: 'auto' }) },
       h('h1', { style: { fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-0.025em', margin: '0 0 0.25rem' } }, w(hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (name ? ', ' : ''), name ? h('span', { dir: 'auto', style: { textTransform: 'capitalize' } }, name) : null, '.'),
+      h(Headline, { tk: okT ? tk : null, sure, err, working: work.data && !work.isError ? work.data.names : null, t }),
+      // A second door to the team panel, at the top (M629).
+      hasTeamPanel() ? h('button', { key: 'teamTop', type: 'button', style: { ...button, alignSelf: 'flex-start', minHeight: tapMin('2rem') }, ...ring, onClick: openTeam }, t.palTeam) : null,
       ...body))
 }
 
@@ -9541,6 +9951,153 @@ Object.assign(X.fr, {
 })
 // <<< agent-page
 
+// M628: our team mates in Hermes' own chats: the header says who the chat is with (face, name, role), and an empty chat says who they are, with a few questions to start
+// from. Only for a team mate with a look in Mission Control, only for the chat in focus, and never for a Bot chat (Hermes' own). Both areas are optional.
+// M629: a "Team" panel beside the chat (who is working, who waits on you, open cards), opened only when asked, closed by its own cross.
+const CHAT = { subs: new Set() }
+const chatTell = () => CHAT.subs.forEach(f => f())
+const atomGet = a => (a && typeof a.get === 'function' ? a.get() : undefined)
+
+// The team mate whose chat this is, or null: the focused chat's own owner, on this connection, and not a Bot chat.
+function chatMate(stored, title) {
+  const s = host.state || {}
+
+  if (!stored || stored !== atomGet(s.focusedStoredSessionId) || title === 'Bot Chat') return null
+
+  const bots = atomGet(SDK.$botChatSessionIds)
+
+  if (bots && typeof bots.has === 'function' && bots.has(stored)) return null
+
+  const owner = atomGet(s.focusedSessionOwner)
+  const here = atomGet(s.connectionId)
+
+  if (owner && owner.connectionId && here && owner.connectionId !== here) return null
+
+  const id = atomGet(s.focusedSessionProfile)
+
+  return PAL.people.find(p => p.id === id && p.team) || null
+}
+
+const mateWords = p => [p.name, p.role].filter(Boolean).join(' · ')
+const mateFace = (p, size) => h(Face, { who: p.id, name: p.name, src: FACES.get(p.id), size })
+
+const chatIdentity = {
+  resolve: ({ sessionId, title }) => {
+    const p = chatMate(sessionId, title)
+
+    return p ? { title: [mateWords(p), text(title).trim()].filter(Boolean).join(' — '), badge: mateFace(p, '1.4rem'), profile: p.id } : null
+  },
+  subscribe: onChange => {
+    const s = host.state || {}
+    const stops = [s.focusedStoredSessionId, s.focusedSessionId, s.focusedSessionProfile, SDK.$botChatSessionIds].filter(a => a && typeof a.listen === 'function').map(a => a.listen(onChange))
+
+    CHAT.subs.add(onChange)
+
+    return () => {
+      CHAT.subs.delete(onChange)
+      stops.forEach(stop => stop())
+    }
+  }
+}
+
+const CHAT_ASKS = ['askNow', 'askNeed', 'askDone']
+
+// An empty chat: who this is, and questions that fill the composer's draft. Nothing is ever sent, and a draft already there is left alone.
+function ChatEmpty({ sessionId }) {
+  const t = useLang()
+  const [, redraw] = useState(0)
+
+  useEffect(() => chatIdentity.subscribe(() => redraw(n => n + 1)), [])
+
+  const s = host.state || {}
+
+  if (!sessionId || sessionId !== atomGet(s.focusedSessionId)) return null
+
+  const p = chatMate(atomGet(s.focusedStoredSessionId), '')
+
+  if (!p) return null
+
+  const c = isObj(host.composer) && typeof host.composer.setDraft === 'function' && typeof host.composer.getDraft === 'function' ? host.composer : null
+  const fill = words => async () => {
+    try {
+      const had = await c.getDraft(sessionId)
+
+      if (!had || !String(had).trim()) await c.setDraft(sessionId, words)
+    } catch (err) {
+      // A composer that does not answer: the question can still be typed.
+    }
+  }
+
+  return h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem', padding: '2rem 1rem', textAlign: 'center' } },
+    mateFace(p, '3.5rem'),
+    h('h2', { dir: 'auto', style: { margin: 0, fontSize: '1.3rem', fontWeight: 700 } }, p.name),
+    p.role ? h('p', { dir: 'auto', style: { ...muted, margin: 0 } }, p.role) : null,
+    c ? h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0.5rem' } }, CHAT_ASKS.map(k => h('button', { key: k, type: 'button', style: { ...line, cursor: 'pointer', padding: '0.4rem 0.8rem', font: 'inherit', fontSize: '0.85rem', color: 'inherit', background: 'transparent' }, ...ring, onClick: fill(t[k]) }, t[k]))) : null)
+}
+
+function startChat(ctx) {
+  if (SDK.CHAT_HEADER_IDENTITY_AREA) ctx.register({ id: 'chat-identity', area: SDK.CHAT_HEADER_IDENTITY_AREA, data: chatIdentity })
+  if (SDK.CHAT_EMPTY_AREA) ctx.register({ id: 'chat-empty', area: SDK.CHAT_EMPTY_AREA, data: { render: ({ sessionId }) => h(ChatEmpty, { sessionId }) } })
+  if ((SDK.CHAT_HEADER_IDENTITY_AREA || SDK.CHAT_EMPTY_AREA) && !SDK.PALETTE_AREA) {
+    paletteNames()
+    if (typeof ctx.setInterval === 'function') ctx.setInterval(paletteNames, PALETTE_EVERY)
+  }
+  if (typeof ctx.onDispose === 'function') ctx.onDispose(closeTeam)
+}
+
+const TEAM = { close: null }
+const hasTeamPanel = () => typeof host.openWorkspace === 'function'
+
+function closeTeam() {
+  const close = TEAM.close
+
+  TEAM.close = null
+  if (typeof close === 'function') close()
+}
+
+const TEAM_STATE = { working: 'teamWorking', waiting: 'teamWaiting', stopped: 'teamStopped', none: 'teamIdle', unknown: 'teamUnknown' }
+
+function TeamPanel() {
+  const t = useLang()
+  const work = useWorking()
+  const tickets = useTickets()
+  const tk = tickets.data
+  const rows = ok(tk) ? tk.rows : []
+  const people = work.data && work.data.people ? work.data.people : null
+  const order = { waiting: 0, working: 1, none: 2, stopped: 3, unknown: 4 }
+  const mine = id => rows.filter(r => r.who === id)
+  const note = words => h('p', { role: 'status', style: { ...muted, margin: 0, fontSize: '0.85rem' } }, words)
+  const list = people ? [...people].sort((a, b) => (mine(b.id).length > 0) - (mine(a.id).length > 0) || order[a.state] - order[b.state] || a.name.localeCompare(b.name)) : []
+
+  return h('div', { style: flex('0.6rem', { height: '100%', overflow: 'auto', padding: '0.75rem' }) },
+    h('h2', { style: { margin: 0, fontSize: '1rem', fontWeight: 700 } }, t.palTeam),
+    work.isError ? note(t.teamFailed) : !people ? note(t.teamReading) : null,
+    tickets.isError || (ok(tk) && tk.partial) ? note(t.stale) : null,
+    h('ul', { style: flex('0.5rem', { margin: 0, padding: 0, listStyle: 'none' }) }, list.map(p => {
+      const waiting = mine(p.id)
+      const open = openAgent(p.id)
+
+      return h('li', { key: p.id, style: { ...line, padding: '0.5rem 0.6rem', display: 'flex', gap: '0.6rem', alignItems: 'flex-start' } },
+        mateFace(p, '2.4rem'),
+        h('div', { style: flex('0.15rem', { minWidth: 0, flex: '1 1 0' }) },
+          h('button', { type: 'button', disabled: !open, style: { ...linkBtn, padding: 0, alignSelf: 'flex-start', textAlign: 'start', textDecoration: 'underline', fontWeight: 700, color: PRIMARY }, ...ring, onClick: open ? () => { if (!answering()) open() } : undefined }, p.name),
+          h('span', { style: { ...muted, fontSize: '0.8rem' } }, [t[TEAM_STATE[p.state]], p.open === null ? '' : t.teamCards(p.open)].filter(Boolean).join(' · ')),
+          waiting.slice(0, 2).map(r => h('button', { key: r.key, type: 'button', dir: 'auto', title: r.title, style: { ...linkBtn, padding: '0.15rem 0', whiteSpace: 'normal', maxWidth: '100%', textAlign: 'start', fontSize: '0.82rem', color: PRIMARY }, ...ring, onClick: () => openTicket(r.key) },
+            h('span', { style: { ...wrap, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, t.teamAsks(r.title || t.untitled)))),
+          waiting.length > 2 ? h('button', { type: 'button', style: { ...linkBtn, padding: 0, alignSelf: 'flex-start', fontSize: '0.78rem', color: PRIMARY }, ...ring, onClick: () => { if (!answering()) host.navigate(PATH) } }, t.teamMore(waiting.length - 2)) : null))
+    })))
+}
+
+function openTeam() {
+  if (!hasTeamPanel()) {
+    if (!answering()) host.navigate(SQUAD_PATH)
+
+    return
+  }
+
+  closeTeam()
+  TEAM.close = host.openWorkspace(`${ID}-team`, { title: STRINGS[browserLang()].palTeam, surface: 'tool-panel', minWidth: '18rem', render: () => h(TeamPanel, null), onClose: () => { TEAM.close = null } })
+}
 // >>> docs-shelf (M620): the console's Docs screen (docs.js) as a page of this app. The reads are GET /docs (the shelf, filtered by the server) and GET /docs?document=;
 // the TWO writes are the console's own notes in its own database, through docDoor: POST /docs/opened (the bytes that were shown) and POST /docs/pins. No file is written.
 // A document is untrusted: it is drawn by the page's own markdown subset or as plain text (React children only; a link reads "text (address)" and opens nothing).
@@ -9876,6 +10433,318 @@ Object.assign(STRINGS.en, { docsTitle: 'Docs' })
 Object.assign(STRINGS.nl, { docsTitle: 'Documenten' })
 Object.assign(STRINGS.fr, { docsTitle: 'Documents' })
 // <<< docs-shelf
+// M625: a Mac notification when an agent starts waiting for you. Our own timer (it runs with the window hidden too; Hermes itself only shows a notification while you are
+// away from it), one GET /tickets, and what was already announced kept in the plugin's storage, per connection. The first look records silently, and nothing that was
+// already waiting then is ever announced. The text is a name and a short title with anything that looks like a secret blanked; never a question's own words.
+const NOTIFY_EVERY = 90000
+const NOTIFY_FIRST = 15000
+const NOTIFY_KEEP = 4000
+const NOTE = { busy: false, failed: false, lang: '' }
+const SECRETS = /(?:Bearer|Basic)\s+\S+|(?:token|key|secret|password|passwd|authorization|pin)\s*[=:]\s*\S+|\b(?:sk|pk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{8,}|[A-Za-z0-9_+/=-]{32,}/gi
+const safeLine = (v, n) => cut(text(v).replace(/\s+/g, ' ').replace(SECRETS, '…').trim(), n)
+const canNotify = () => Boolean(CTX && CTX.os && typeof CTX.os.notify === 'function' && CTX.storage && typeof CTX.storage.get === 'function' && typeof CTX.storage.set === 'function')
+const connectionKey = () => {
+  const a = host.state && host.state.connectionId
+
+  return (a && typeof a.get === 'function' && a.get()) || 'local'
+}
+const noteOff = () => Boolean(canNotify() && CTX.storage.get('notify.off', false) === true)
+// Turned on again: the next look is a silent first look, so what came while they were off is not dumped.
+const setNoteOff = off => {
+  if (!canNotify()) return
+
+  CTX.storage.set('notify.off', off === true)
+  if (off !== true) CTX.storage.set('notify.onAt', Date.now())
+}
+// Hermes shows a plugin's notification only while you are away from it, so inside Hermes a short in-app message is shown instead, and with no way to show one the item
+// stays unrecorded, so nothing is marked as said that Hermes would have dropped. Hermes' own notification setting cannot be read from a plugin: Home says it is needed.
+const away = () => typeof document === 'object' && (document.hidden === true || document.visibilityState === 'hidden' || (typeof document.hasFocus === 'function' && !document.hasFocus()))
+const canShow = () => away() || typeof host.notify === 'function'
+const freshTickets = () => {
+  if (!queryClient) return
+
+  const what = { queryKey: [ID, 'tickets'] }
+
+  if (typeof queryClient.invalidateQueries === 'function') queryClient.invalidateQueries(what)
+  else if (queryClient.refetchQueries) queryClient.refetchQueries(what)
+}
+const instant = v => (typeof v === 'number' ? v : Date.parse(text(v)) / 1000 || 0)
+
+// Every open ask of the answer as it came: the page's own capped lists would let an older item slide into view and look new.
+const waitingAsks = a => {
+  const out = []
+
+  for (const k of a.tickets) {
+    if (!isObj(k) || typeof k.id !== 'string' || !k.id || k.complete === true) continue
+
+    for (const x of Array.isArray(k.asks) ? k.asks : []) {
+      if (isObj(x) && x.state === 'open' && typeof x.id === 'string' && x.id) {
+        out.push({ id: x.id, ticket: k.id, who: text(k.profile), title: k.title, approval: x.source === 'proposal' || x.type === 'approval', high: x.priority === 'high', since: instant(x.waiting_since) })
+      }
+    }
+  }
+
+  return out
+}
+
+// Away: a Mac notification. Inside Hermes: a short message in the app. A click reads the list again first, and never drops an answer being given.
+const noteSay = (t, title, body, open) => {
+  const go = () => {
+    if (answering()) return
+
+    freshTickets()
+    open()
+  }
+
+  if (away()) CTX.os.notify({ title, body, onActivate: go })
+  else host.notify({ kind: 'info', id: `${ID}-waiting`, title, message: body, durationMs: 10000, action: { label: t.view, onClick: go } })
+}
+
+async function announce(fresh, where) {
+  const t = STRINGS[NOTE.lang || browserLang()]
+  const people = await get('/profiles').catch(() => null)
+
+  if (where !== connectionKey()) return
+
+  const label = id => {
+    const p = isObj(people) && Array.isArray(people.profiles) ? people.profiles.find(x => isObj(x) && x.name === id) : null
+
+    return safeLine(officeLabel(p && isObj(p.look) ? p.look.label : '', p ? p.display_name : '', id || '?'), 40)
+  }
+  const tickets = [...new Map(fresh.map(x => [x.ticket, x])).values()]
+
+  if (tickets.length === 1) {
+    const x = tickets[0]
+
+    noteSay(t, x.approval ? t.noteApproval(label(x.who)) : t.noteAnswer(label(x.who)), safeLine(x.title, 60), () => openTicket(x.ticket))
+  } else {
+    const names = [...new Set(tickets.map(x => label(x.who)))]
+    const who = names.length > 3 ? t.noteWho(names.slice(0, 3).join(', '), names.length - 3) : t.noteNames(names)
+
+    noteSay(t, t.noteMany(tickets.length), who, () => host.navigate(PATH))
+  }
+}
+
+async function notifyTick() {
+  // Off: nothing is read for this at all.
+  if (!canNotify() || NOTE.busy || noteOff()) return
+
+  NOTE.busy = true
+
+  try {
+    const where = connectionKey()
+    const got = await get('/tickets')
+
+    // Another connection by now: this answer belongs to neither.
+    if (where !== connectionKey()) return
+
+    if (!isObj(got) || !Array.isArray(got.tickets)) throw new Error('the notification check got no tickets')
+
+    NOTE.failed = false
+    paletteTickets(got)
+
+    // Read and written with no await between, so a second window that looks just after sees what this one recorded.
+    const key = `notify.${where}`
+    const had = CTX.storage.get(key, null)
+    const now = Date.now()
+    const asks = waitingAsks(got)
+    const known = isObj(had) && isObj(had.seen) && (Number(had.ts) || 0) >= (Number(CTX.storage.get('notify.onAt', 0)) || 0)
+    const at = known ? Number(had.at) || 0 : Number(got.generated_at) || now / 1000
+    const seen = new Map(Object.entries(known ? had.seen : {}))
+    // What is put off: until when, the question's own `since` and when it was first seen put off. Back earlier with that same question, not marked high (a high one is
+    // never put off), means somebody brought it back by hand, which is not news. All times are the server's.
+    const back = new Map(Object.entries(known && isObj(had.back) ? had.back : {}))
+    const server = Number(got.generated_at) || now / 1000
+
+    for (const x of Array.isArray(got.later) ? got.later : []) {
+      if (!isObj(x) || !text(x.ask_id)) continue
+
+      const id = text(x.ask_id)
+      const was = back.get(id) || {}
+
+      back.set(id, { until: Number(x.until) || 0, since: seen.has(id) ? Number(seen.get(id)) : was.since, at: was.at || server })
+      seen.delete(id)
+    }
+
+    const returned = x => {
+      const was = back.get(x.id)
+
+      return x.high || server >= was.until - 60 || x.since > (was.since > 0 ? was.since + 1 : was.at)
+    }
+
+    // New: never announced (and not waiting since before the first look), or waiting anew since it was (the same card with a new question).
+    const fresh = known
+      ? asks.filter(x => (seen.has(x.id) ? x.since > Number(seen.get(x.id)) + 1 : back.has(x.id) ? returned(x) : !(x.since > 0) || x.since >= at))
+      : []
+    // Not showable now: left unrecorded, so it is still new at the next look.
+    const held = new Set(fresh.length && !canShow() ? fresh.map(x => x.id) : [])
+
+    for (const x of asks) {
+      if (held.has(x.id)) continue
+
+      seen.delete(x.id)
+      seen.set(x.id, x.since)
+      back.delete(x.id)
+    }
+
+    CTX.storage.set(key, { at, ts: now, seen: Object.fromEntries([...seen].slice(-NOTIFY_KEEP)), back: Object.fromEntries([...back].slice(-500)) })
+
+    if (fresh.length) freshTickets()
+    if (fresh.length && !held.size) await announce(fresh, where)
+  } catch (err) {
+    NOTE.failed = statusOf(err) !== 403
+  } finally {
+    NOTE.busy = false
+  }
+}
+
+function startNotify(ctx) {
+  if (!canNotify() || typeof ctx.setInterval !== 'function') return
+
+  ctx.setInterval(notifyTick, NOTIFY_EVERY)
+  if (typeof ctx.setTimeout === 'function') ctx.setTimeout(notifyTick, NOTIFY_FIRST)
+}
+
+// The off switch, at the foot of Home (and a palette row).
+function NoteSwitch({ t }) {
+  const [, redraw] = useState(0)
+
+  if (!canNotify()) return null
+
+  const off = noteOff()
+
+  return h('p', { style: { ...muted, margin: 0, fontSize: '0.78rem', display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' } },
+    h('span', null, off ? t.noteIsOff : t.noteIsOn),
+    h('button', { type: 'button', 'aria-pressed': off ? 'false' : 'true', style: { ...linkBtn, color: PRIMARY }, ...ring, onClick: () => { setNoteOff(!off); redraw(n => n + 1) } }, off ? t.noteTurnOn : t.noteTurnOff),
+    NOTE.failed && !off ? h('span', { role: 'status' }, t.noteFailed) : null)
+}
+// M626: our places in Hermes' command palette (Cmd+K): the screens, each agent, each project and every waiting item, and three keybinds with no key set, so they
+// take nothing from the app until the owner binds one. A Hermes without the palette or keybinds area simply shows none. Names and titles come from GETs the page already
+// makes; a row is registered again only when the words change, and rows of another connection are dropped before new ones are read.
+const PALETTE_EVERY = 600000
+const PALETTE_WAITING = 500
+const PALETTE_PEOPLE = 40
+const PAL = { drops: [], sig: '', lang: '', where: '', waiting: null, items: [], people: [], projects: [] }
+
+const palWords = () => STRINGS[PAL.lang || browserLang()]
+const goTo_ = path => () => {
+  if (!answering()) host.navigate(path)
+}
+
+function paletteRows() {
+  const t = palWords()
+  const name = `Mission Control${SUFFIX}`
+  const screen = (key, label, path, words, detail) => ({ id: `go-${key}`, label: `${name}: ${label}`, keywords: words, run: goTo_(path), detail })
+  const rows = [
+    screen('waiting', t.title, PATH, ['waiting', 'tickets', 'approve'], () => (PAL.waiting === null ? '' : t.palWaiting(PAL.waiting))),
+    screen('home', t.homeTitle, HOME_PATH, ['home']),
+    screen('projects', t.projectsTitle, PROJECTS_PATH, ['projects', 'board', 'cards']),
+    screen('docs', t.docsTitle, DOCS_PATH, ['docs', 'documents']),
+    screen('squad', t.squadTitle, SQUAD_PATH, ['team', 'agents']),
+    screen('hire', t.palHire, HIRE_PATH, ['hire', 'new agent']),
+    screen('manage', t.palManage, STAFF_PATH, ['manage', 'staff', 'soul', 'model'])
+  ]
+
+  if (hasTeamPanel()) rows.push({ id: 'team', label: `${name}: ${t.palTeam}`, keywords: ['team', 'panel'], run: () => openTeam() })
+
+  if (canNotify()) rows.push({ id: 'notifications', label: `${name}: ${t.palNotify}`, keywords: ['notifications', 'mute'], detail: () => (noteOff() ? t.palOff : t.palOn), detailVariant: 'state', keepOpen: true, run: () => setNoteOff(!noteOff()) })
+  for (const p of PAL.people) rows.push({ id: `agent-${p.id}`, label: t.palAgent(p.name), keywords: ['agent', p.id, p.name], run: () => { const go = openAgent(p.id); if (go && !answering()) go() } })
+  for (const p of PAL.projects) rows.push({ id: `project-${p.ref}`, label: t.palProject(p.name), keywords: ['project', p.ref], run: () => { const go = openProject(p.ref); if (go && !answering()) go() } })
+  PAL.items.forEach((x, i) => rows.push({ id: `waiting-${i}`, label: t.palItem(x.title || t.untitled), keywords: ['waiting', x.who], detail: () => x.who, run: () => { if (answering()) return; freshTickets(); openTicket(x.id) } }))
+
+  return rows
+}
+
+function paletteDraw() {
+  if (!CTX || !SDK.PALETTE_AREA) return
+
+  const rows = paletteRows()
+  const sig = JSON.stringify([PAL.lang, rows.map(r => [r.id, r.label, r.keywords])]) + PAL.items.map(x => x.id).join()
+
+  if (sig === PAL.sig) return
+
+  for (const drop of PAL.drops) if (typeof drop === 'function') drop()
+
+  PAL.sig = sig
+  PAL.drops = rows.map(data => {
+    try {
+      return CTX.register({ id: data.id, area: SDK.PALETTE_AREA, data })
+    } catch (err) {
+      return null
+    }
+  })
+}
+
+// Another connection is another console: none of the last one's titles stay.
+function paletteWhere() {
+  const where = connectionKey()
+
+  if (PAL.where && PAL.where !== where) Object.assign(PAL, { waiting: null, items: [], people: [], projects: [] })
+
+  PAL.where = where
+}
+
+// The background check hands over the answer it read.
+function paletteTickets(a) {
+  paletteWhere()
+
+  const open = a.tickets.filter(k => isObj(k) && typeof k.id === 'string' && k.id && k.complete !== true)
+
+  PAL.waiting = open.length
+  PAL.items = open.slice(0, PALETTE_WAITING).map(k => ({ id: k.id, title: cut(text(k.title).trim(), 80), who: text(k.profile).slice(0, 40) }))
+  paletteDraw()
+}
+
+async function paletteNames() {
+  if (!CTX || !host) return
+
+  paletteWhere()
+
+  const where = PAL.where
+  const read = path => new Promise(done => done(get(path))).catch(() => null)
+  const [people, projects, tix_] = await Promise.all([read('/profiles'), read('/projects'), noteOff() || !canNotify() ? read('/tickets') : null])
+
+  if (where !== connectionKey()) return
+
+  if (isObj(tix_) && Array.isArray(tix_.tickets)) paletteTickets(tix_)
+
+  if (isObj(people) && Array.isArray(people.profiles)) {
+    PAL.people = people.profiles.filter(p => isObj(p) && typeof p.name === 'string' && p.name).slice(0, PALETTE_PEOPLE)
+      .map(p => ({ id: p.name, name: officeLabel(isObj(p.look) ? p.look.label : '', p.display_name, p.name), role: isObj(p.look) ? cut(text(p.look.role).trim(), 60) : '', team: isObj(p.look) }))
+  }
+  if (isObj(projects) && Array.isArray(projects.projects)) {
+    PAL.projects = projects.projects.filter(p => isObj(p) && typeof p.slug === 'string' && p.slug).slice(0, PALETTE_PEOPLE)
+      .map(p => ({ ref: p.slug, name: text(p.name).trim().slice(0, MAX_LABEL) || p.slug }))
+  }
+
+  paletteDraw()
+  chatTell()
+  if (SDK.CHAT_HEADER_IDENTITY_AREA || SDK.CHAT_EMPTY_AREA) faces().then(chatTell, () => null)
+}
+
+function startPalette(ctx) {
+  if (SDK.PALETTE_AREA) {
+    PAL.sig = ''
+    PAL.drops = []
+    paletteDraw()
+    paletteNames()
+    if (typeof ctx.setInterval === 'function') ctx.setInterval(paletteNames, PALETTE_EVERY)
+
+    const atom = host.state && host.state.connectionId
+
+    if (atom && typeof atom.listen === 'function') {
+      ctx.onDispose(atom.listen(() => { paletteWhere(); paletteDraw(); paletteNames() }))
+    }
+  }
+
+  if (SDK.KEYBINDS_AREA) {
+    for (const [key, label, path] of [['home', 'homeTitle', HOME_PATH], ['waiting', 'title', PATH], ['team', 'palTeam', '']]) {
+      const run = path ? goTo_(path) : () => openTeam()
+
+      ctx.register({ id: `key-${key}`, area: SDK.KEYBINDS_AREA, data: { id: `${ID}.${key}`, category: 'view', defaults: [], label: `Mission Control${SUFFIX}: ${palWords()[label]}`, run } })
+    }
+  }
+}
 export default {
   id: ID,
   name: `Mission Control${SUFFIX}`,
@@ -9997,6 +10866,9 @@ export default {
     })
 
     const row = lang => {
+      NOTE.lang = lang
+      PAL.lang = lang
+      attempt(() => paletteDraw())
       if (drop) drop()
       if (dropSquad) dropSquad()
       if (dropProjects) dropProjects()
@@ -10030,6 +10902,9 @@ export default {
     const first = browserLang()
 
     row(first)
+    attempt(() => startNotify(ctx))
+    attempt(() => startPalette(ctx))
+    attempt(() => startChat(ctx))
     attempt(() => get('/settings/language').then(
       a => {
         const lang = langOf(a && a.language)
