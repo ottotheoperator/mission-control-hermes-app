@@ -1,4 +1,4 @@
-// page-version: 1.22.0 (raise with every change, or the app offers no update)
+// page-version: 1.24.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with narrow exceptions. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -20,13 +20,13 @@
 
 // A namespace import: an older app missing an export gives `undefined`, where a named import would fail the whole load.
 import * as SDK from '@hermes/plugin-sdk'
-import { createElement as h, useEffect, useState } from 'react'
+import { createElement as reactH, useEffect, useState } from 'react'
 
 // The installer renames this id in the copy.
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.22.0' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.24.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -48,6 +48,152 @@ const MAX_TITLE = 200
 const MAX_LABEL = 100
 const LIMIT = 15000
 
+// M638: "Hide names for demos". Everything this page draws goes through `h`, so the one switch masks there: the names and titles the console has answered with
+// (learned in `get`) are replaced in every drawn string, tooltip and label, in notifications, the palette, the chat header and the office. What a field holds is never
+// changed. Free text that happens not to repeat a known name or title (a card's description, a document, a draft) is NOT hidden, and the switch says so; nor is a
+// name written another way (a nickname, a misspelling, an initial).
+const DEMO = { on: false, words: new Map(), exact: new Map(), re: null, exactRe: null, subs: new Set(), n: 0, ui: null, full: false }
+const DEMO_MOST = 4000 // words kept; past it the switch says some are not hidden
+const DEMO_KEYS = /^(name|names|display_name|display_names|global_name|username|label|title|thing|headline|task_title|project_name|job_name|user_name|client|client_name|client_names|owner|assignee|agent|profile|author|authors|matched_author|sender|contact|created_by|updated_by|who|by|session_title)$/
+// Keys that name a person or an agent: their words are hidden even when the page uses the same word. Any other one-word value that is also a word of the page's own
+// ("Open", "Calendar") stays, or the buttons would go with it.
+const DEMO_PERSON = /^(name|names|display_name|display_names|global_name|username|user_name|client|client_name|client_names|owner|assignee|agent|profile|author|authors|matched_author|sender|contact|created_by|updated_by|who|by)$/
+// Answers that list people by their id: each value is a name.
+const DEMO_MAP = /^(names|display_names|client_names|authors)$/
+const DEMO_PLAIN = new Set(['default', 'main', 'true', 'false', 'none', 'done', 'running', 'ready', 'blocked', 'todo', 'high', 'low', 'medium', 'user', 'agent', 'assistant', 'home', 'mission control', 'the', 'all', 'cron', 'manual'])
+
+function demoLearn(value, depth = 0, key = '') {
+  if (depth > 6) return value
+
+  if (typeof value === 'string') {
+    if (DEMO_KEYS.test(key)) demoWord(value, DEMO_PERSON.test(key))
+  } else if (Array.isArray(value)) {
+    value.slice(0, 500).forEach(v => demoLearn(v, depth + 1, key))
+  } else if (value && typeof value === 'object') {
+    for (const k of Object.keys(value)) demoLearn(value[k], depth + 1, DEMO_MAP.test(key) && typeof value[k] === 'string' ? key : k)
+  }
+
+  return value
+}
+
+// Every word the page itself can say, in its three languages.
+function demoUiWords() {
+  if (!DEMO.ui) {
+    DEMO.ui = new Set()
+
+    const take = (v, depth) => {
+      if (typeof v === 'string') v.toLowerCase().split(/[^\p{L}\p{N}]+/u).forEach(w => DEMO.ui.add(w))
+      else if (v && typeof v === 'object' && depth < 4) Object.entries(v).forEach(([k, x]) => { take(k, depth + 1); take(x, depth + 1) })
+    }
+
+    take(STRINGS, 0)
+  }
+
+  return DEMO.ui
+}
+
+function demoWord(raw, person) {
+  const s = String(raw).trim()
+
+  const least = person ? 2 : 3
+
+  if (s.length < least || s.length > 300 || DEMO_PLAIN.has(s.toLowerCase())) return
+
+  // The whole, its drawn form (a profile id is shown with a capital and spaces), and of a person's name each capitalised part: first name or surname alone.
+  const spaced = s.replace(/[-_]+/g, ' ')
+  const parts = person && /^\S+( \S+){1,4}$/.test(s) ? s.split(' ').filter(p => /^\p{Lu}/u.test(p)).map(p => p.replace(/[.,;:]+$/, '')) : []
+
+  for (const w of [s, spaced, ...parts]) {
+    const low = w.toLowerCase()
+    // Two letters are matched only as written, or a name would blank a word of a sentence.
+    const kept = w.length === 2 ? DEMO.exact : DEMO.words
+    const key = w.length === 2 ? w : low
+
+    if (w.length < least || kept.has(key) || DEMO_PLAIN.has(low) || (!person && demoUiWords().has(low))) continue
+
+    if (DEMO.words.size + DEMO.exact.size >= DEMO_MOST) {
+      DEMO.full = true
+
+      return
+    }
+
+    DEMO.n += 1
+    kept.set(key, `▒▒ ${DEMO.n}`)
+
+    if (kept === DEMO.exact) DEMO.exactRe = null
+    else DEMO.re = null
+  }
+}
+
+const demoMatch = (words, flags) => new RegExp(`(?<![\\p{L}\\p{N}])(${words.sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, flags)
+
+function demoMask(s) {
+  if (!DEMO.on || typeof s !== 'string' || s.length < 2 || !(DEMO.words.size + DEMO.exact.size)) return s
+
+  if (!DEMO.re && DEMO.words.size) DEMO.re = demoMatch([...DEMO.words.keys()], 'giu')
+
+  if (!DEMO.exactRe && DEMO.exact.size) DEMO.exactRe = demoMatch([...DEMO.exact.keys()], 'gu')
+
+  // A title cut short for the list is hidden with it.
+  const short = /^(.{8,}?)(…|\.\.\.)$/s.exec(s)
+
+  if (short) {
+    for (const [word, mask] of DEMO.words) if (word.startsWith(short[1].toLowerCase())) return mask
+  }
+
+  const long = DEMO.re ? s.replace(DEMO.re, m => DEMO.words.get(m.toLowerCase()) || '▒▒') : s
+
+  return DEMO.exactRe ? long.replace(DEMO.exactRe, m => DEMO.exact.get(m) || '▒▒') : long
+}
+
+const demoKid = k => (typeof k === 'string' ? demoMask(k) : Array.isArray(k) ? k.map(demoKid) : k)
+
+// React's createElement, with the mask applied to what is drawn on the screen (plain elements only: a component's own props are its data).
+function h(type, props, ...kids) {
+  if (!DEMO.on || typeof type !== 'string') return reactH(type, props, ...kids)
+
+  let p = props
+
+  if (p) {
+    p = { ...p }
+
+    for (const k of ['title', 'aria-label', 'placeholder', 'alt', 'data-tip']) if (typeof p[k] === 'string') p[k] = demoMask(p[k])
+
+    // An option without a value sends what it shows: it keeps the real one.
+    if (type === 'option' && p.value === undefined && kids.length === 1 && typeof kids[0] === 'string') p.value = kids[0]
+  }
+
+  return reactH(type, p, ...kids.map(demoKid))
+}
+
+// >>> demo-store (the only other use of the plugin's storage beside the notifications: one yes or no)
+const demoSaved = ctx => Boolean(ctx && ctx.storage && typeof ctx.storage.get === 'function' && ctx.storage.get('demo', false) === true)
+const demoSave = on => { if (CTX && CTX.storage) CTX.storage.set('demo', on === true) }
+// <<< demo-store
+
+function setDemo(on) {
+  DEMO.on = on
+  demoSave(on)
+  DEMO.subs.forEach(f => f())
+  PAL.sig = ''
+  paletteDraw()
+  chatTell()
+}
+
+// A screen that draws words redraws when the switch moves.
+function useDemo() {
+  const [, turn] = useState(0)
+
+  useEffect(() => {
+    const redraw = () => turn(n => n + 1)
+
+    DEMO.subs.add(redraw)
+
+    return () => DEMO.subs.delete(redraw)
+  }, [])
+
+  return DEMO.on
+}
 const plural = (one, other) => n => (n === 1 ? one : other.replace('{n}', n))
 
 const STRINGS = {
@@ -1040,9 +1186,6 @@ Object.assign(STRINGS.fr, {
   laterBack: 'Ramener maintenant'
 })
 Object.assign(STRINGS.en, {
-  askNow: 'What are you working on right now?',
-  askNeed: 'What do you need from me?',
-  askDone: 'What did you get done today?',
   teamWorking: 'Working',
   teamWaiting: 'Waiting',
   teamStopped: 'Not running',
@@ -1055,9 +1198,6 @@ Object.assign(STRINGS.en, {
   teamReading: 'Reading the team'
 })
 Object.assign(STRINGS.nl, {
-  askNow: 'Waar werk je nu aan?',
-  askNeed: 'Wat heb je van mij nodig?',
-  askDone: 'Wat heb je vandaag gedaan?',
   teamWorking: 'Aan het werk',
   teamWaiting: 'Wacht',
   teamStopped: 'Draait niet',
@@ -1070,9 +1210,6 @@ Object.assign(STRINGS.nl, {
   teamReading: 'Het team wordt gelezen'
 })
 Object.assign(STRINGS.fr, {
-  askNow: 'Sur quoi travaillez-vous en ce moment\u00a0?',
-  askNeed: 'De quoi avez-vous besoin de ma part\u00a0?',
-  askDone: 'Qu’avez-vous terminé aujourd’hui\u00a0?',
   teamWorking: 'Au travail',
   teamWaiting: 'En attente',
   teamStopped: 'Arrêté',
@@ -2784,7 +2921,7 @@ const within = (promise, ms = LIMIT) =>
     )
   })
 // ctx.rest takes no AbortSignal, only `timeoutMs`: that asks the app to give up; `within` is the backstop.
-const get = path => within(CTX.rest(path, { method: 'GET', timeoutMs: LIMIT }))
+const get = path => within(CTX.rest(path, { method: 'GET', timeoutMs: LIMIT })).then(a => (path.startsWith('/usage/') ? a : demoLearn(a)))
 const isObj = v => Boolean(v) && typeof v === 'object'
 // Bidi overrides in server text (a channel name anyone can set) are dropped.
 const text = v => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/[\u202A-\u202E\u2066-\u2069]/g, '') : '')
@@ -3529,6 +3666,9 @@ const toneOf = s => {
 // The agent's face: its own picture when the console sent one as a checked data URL (see `faces`), over a round letter badge that stays if it will not load.
 function Face({ who, name, src, size = '2.4rem' }) {
   const tone = toneOf(who)
+
+  // Hidden names hide the face too: its letter and picture name the person as well as the word does.
+  if (DEMO.on) [name, src] = ['•', undefined]
 
   return h('span', { 'aria-hidden': 'true', style: { position: 'relative', flex: 'none', width: size, height: size, borderRadius: '50%', overflow: 'hidden', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, color: PRIMARY, background: tint(tone, 22), fontSize: size === '2.4rem' ? undefined : '0.62rem' } },
     (Array.from(name.trim())[0] || '?').toUpperCase(),
@@ -4477,6 +4617,7 @@ function Page() {
   const t = useLang()
   const w = t.w
   const tickets = useTickets()
+  const chats = chatState(useChatWaits()) // "nothing is waiting" is not said over an agent waiting inside a chat
   const scope = useScope()
 
   usePageAnswers(scope)
@@ -4562,7 +4703,7 @@ function Page() {
     rows.length > shown.length && body.push(btn(w('Show all {n}', { n: rows.length }), redo(() => { UI.show = Infinity }), 'show', { ...button, alignSelf: 'flex-start' }))
   }
 
-  if (ok(tk) && !tStale && !shown.length && !stuck.length) {
+  if (ok(tk) && !tStale && !shown.length && !stuck.length && chats.clear) {
     body.push(h('p', { key: 'none', role: 'status', style: muted }, w(UI.labels.size && nT ? 'No ticket carries the chosen labels.' : UI.aging && (nT || nS) ? 'Nothing here is aging.' : 'Nothing is waiting on you.')))
   }
 
@@ -4573,6 +4714,8 @@ function Page() {
       h('ul', { style: flex('0.75rem', { margin: 0, padding: 0 }) }, stuck.map(r => h(Stuck, { key: r.key, row: r, t, w, base, label: name(r), face: face(r), project: tk.projects && tk.projects.get(r.card.board), color: tk.colors && tk.colors.get(r.card.board) }))),
       tk.stuck.more ? h('p', { style: muted }, t.moreT(tk.stuck.more)) : null))
   }
+
+  body.push(h(ChatWaits, { key: 'cw', t, names: tk && tk.names }))
 
   if (ok(tk) && tk.later && tk.later.length) body.push(h(LaterList, { key: 'later', rows: tk.later, t, names: tk.names }))
 
@@ -4755,7 +4898,7 @@ async function officeRead(scope) {
 function officeSnapshot(d, since, now, words) {
   const rooms = [{ id: OFFICE_HOME, name: words.home, path: '', slot: 0, seed: officeHash('team'), createdAt: 0 }]
 
-  d.rooms.forEach((r, i) => rooms.push({ id: `project:${r.slug}`, name: r.name, path: '', slot: i + 1, seed: officeHash(r.slug), createdAt: 0 }))
+  d.rooms.forEach((r, i) => rooms.push({ id: `project:${r.slug}`, name: demoMask(r.name), path: '', slot: i + 1, seed: officeHash(r.slug), createdAt: 0 }))
 
   const agents = d.people.map(p => {
     const status = p.state === 'working' ? 'working' : p.state === 'waiting' ? 'waiting' : 'idle'
@@ -4768,9 +4911,9 @@ function officeSnapshot(d, since, now, words) {
     const room = d.byBoard[p.board] ? `project:${d.byBoard[p.board]}` : OFFICE_HOME
 
     return {
-      id: p.key, kind: 'main', roomId: room, name: p.who, look: seed % 2 ? 'f' : 'm', role: p.role || words.role, sessionId: '', account: '', status,
-      waitingFor: status === 'waiting' ? p.title || words.waiting : undefined,
-      activity: status === 'working' && p.title ? { id: `act:${p.key}:${p.taskId || p.title}`, kind: 'other', icon: '⌨️', text: p.title, at: began } : undefined,
+      id: p.key, kind: 'main', roomId: room, name: demoMask(p.who), look: seed % 2 ? 'f' : 'm', role: demoMask(p.role || words.role), sessionId: '', account: '', status,
+      waitingFor: status === 'waiting' ? demoMask(p.title || words.waiting) : undefined,
+      activity: status === 'working' && p.title ? { id: `act:${p.key}:${p.taskId || p.title}`, kind: 'other', icon: '⌨️', text: demoMask(p.title), at: began } : undefined,
       recent: [], tasks: [], startedAt: began, lastEventAt: now, statusSince: began, stats: { toolCalls: 0, tokensIn: 0, tokensOut: 0, subagents: 0 }, seed
     }
   })
@@ -5382,12 +5525,170 @@ function SquadPage() {
       else if (!d.partial) calm('squadNoMsgs')
     } else if (d.found && !hidden) calm(unsure ? 'squadUnsure' : d.colleague ? 'squadYouChat' : 'squadNoRooms')
 
+    body.push(h(TeamHealth, { key: 'health', t })) // M632
     body.push(openBtn(d.url, t, d.colleague === false ? 'squadNoAddr' : ''))
   }
 
   return shell(t.squadTitle, t.squadIntro, body, false, d && d.owner && !d.signedOut ? btn(t.w('Refresh'), squadRefresh, 'rf') : null) // parity-squad: a manual Refresh, once there is a page to refresh
 }
 
+// M632: a small, read-only health check of the team, on the squad page: routines that never ran or run unusually often, agents unused for a long time, and for which
+// agents a question waiting inside a chat would be seen. Plain lines, no warnings, nothing to press; what could not be read is said and then not judged.
+const OFTEN = 48 // agent runs a day
+const IDLE_DAYS = 14
+const NEVER_DAYS = 35 // longer than a monthly routine waits for its first run
+
+// How many times a day a schedule fires, averaged over the year (day of month, month and weekday count); 0 = not known (a shape this cannot count).
+const perDay = s => {
+  if (!isObj(s)) return 0
+  if (s.kind === 'interval') return Number(s.minutes) > 0 ? 1440 / Number(s.minutes) : 0
+
+  const f = s.kind === 'cron' ? text(s.expr).trim().split(/\s+/) : []
+  const count = (field, lo, hi) => {
+    let n = 0
+
+    for (const part of field.split(',')) {
+      const m = /^(\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/.exec(part)
+
+      if (!m) return 0
+
+      const step = Number(m[4]) || 1
+      const from = m[1] === '*' ? lo : Number(m[2])
+      const to = m[1] === '*' ? hi : m[3] !== undefined ? Number(m[3]) : m[4] ? hi : from
+
+      if (to >= from) n += Math.floor((to - from) / step) + 1
+    }
+
+    return n
+  }
+
+  if (f.length !== 5) return 0
+
+  // The share of days it runs on; names (MON, JAN) are not counted, so such a field is taken as every day.
+  const part = (i, lo, hi, of) => (f[i] === '*' ? 1 : Math.min(1, count(f[i], lo, hi) / of || 1))
+  const dom = part(2, 1, 31, 30.4)
+  const dow = part(4, 0, 6, 7)
+  // cron takes either when both are set.
+  const days = f[2] !== '*' && f[4] !== '*' ? 1 - (1 - dom) * (1 - dow) : dom * dow
+
+  return count(f[0], 0, 59) * count(f[1], 0, 23) * days * part(3, 1, 12, 12)
+}
+
+// The lines of the check. `now` is in seconds.
+function healthLines(t, jobs, people, now, nameOf) {
+  const lines = []
+
+  for (const j of jobs) {
+    const state = text(j.state || j.status)
+
+    if (state === 'completed' || state === 'paused' || j.paused === true || j.enabled === false) continue
+
+    const what = safeLine(j.name || j.id, 80)
+    const who = j.profile ? nameOf(text(j.profile)) : ''
+    const made = Date.parse(text(j.created_at)) / 1000
+    const next = Date.parse(text(j.next_run_at)) / 1000
+    const often = perDay(j.schedule)
+
+    // A next run still to come is not "never": only one missed by a day, or an old one with none planned.
+    if (!j.last_run_at && (next ? next < now - 86400 : made < now - NEVER_DAYS * 86400)) lines.push(t.hcNever(what, who))
+    // A script costs no model; only an agent's run is counted.
+    if (j.no_agent !== true && often >= OFTEN) lines.push(t.hcOften(what, who, Math.round(often)))
+  }
+
+  for (const p of people) {
+    const a = p.last
+    const at = isObj(a) && a.available === true ? stamp(a.at) : 0
+
+    if (at > 0 && now - at > IDLE_DAYS * 86400) lines.push(t.hcIdle(p.name, Math.floor((now - at) / 86400)))
+  }
+
+  return lines
+}
+
+const rosterPeople = async scope => {
+  const r = await rosterOnce(scope, 'health')
+
+  if (!isObj(r) || !Array.isArray(r.profiles)) throw new Error('the team read got no list')
+
+  return r.profiles.filter(p => isObj(p) && typeof p.name === 'string' && p.name).map(p => ({ id: p.name, name: officeLabel('', p.display_name, p.name), last: p.last_activity }))
+}
+
+function TeamHealth({ t }) {
+  const scope = useScope()
+  const cron = useCron()
+  const team = useQuery({ queryKey: [ID, 'health', scope], queryFn: () => rosterPeople(scope), staleTime: 300000, refetchOnWindowFocus: false, retry: 0 })
+  const chats = useChatWaits()
+  const jobs = isObj(cron.data) && Array.isArray(cron.data.jobs) ? cron.data.jobs.filter(isObj) : null
+  const people = Array.isArray(team.data) ? team.data : null
+  const names = new Map((people || []).map(p => [p.id, p.name]))
+  const nameOf = id => names.get(id) || officeLabel('', '', id)
+  const lines = healthLines(t, jobs || [], people || [], Date.now() / 1000, nameOf)
+  const partial = jobs && isObj(cron.data.errors) && Object.keys(cron.data.errors).length
+  const unjudged = (people || []).filter(p => !(isObj(p.last) && p.last.available === true))
+  const gaps = [
+    cron.isError && !jobs ? t.hcNoRoutines : partial ? t.hcSomeRoutines : '',
+    team.isError && !people ? t.hcNoTeam : '',
+    unjudged.length ? t.hcSomeUse(unjudged.map(p => p.name).join(', '), unjudged.length) : ''
+  ].filter(Boolean)
+  const done = (jobs || cron.isError) && (people || team.isError)
+  const c = chats.data && chats.data.available !== false && Array.isArray(chats.data.watching) ? chats.data.watching : null
+  const unseen = c && people ? people.filter(p => !c.includes(p.id)) : []
+  const chatLine = !c ? '' : !c.length ? t.hcChatsNone : unseen.length ? t.hcChatsSome(c.map(nameOf).join(', ')) : t.hcChatsAll
+
+  return h('section', { 'aria-labelledby': 'mc-health', style: flex('0.4rem') },
+    h('h2', { id: 'mc-health', style: sectionLabel }, t.hcTitle),
+    lines.length ? h('ul', { key: 'r', style: { margin: 0, paddingInlineStart: '1.1rem', display: 'grid', gap: '0.25rem' } }, lines.map((x, i) => h('li', { key: i, dir: 'auto', style: { ...wrap, fontSize: '0.875rem' } }, x))) : null,
+    // A quiet section read on arrival: nothing here is announced.
+    ...gaps.map((g, i) => h('p', { key: `g${i}`, style: warn }, g)),
+    !lines.length && !gaps.length ? h('p', { key: 'n', style: { ...muted, margin: 0, fontSize: '0.875rem' } }, done ? t.hcFine : t.hcReading) : null,
+    chatLine ? h('p', { key: 'c', dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.78rem' } }, chatLine) : null)
+}
+
+Object.assign(STRINGS.en, {
+  hcTitle: 'Team health check',
+  hcReading: 'Checking the team',
+  hcFine: 'Nothing stands out.',
+  hcNever: (what, who) => `${who ? `${who}: ` : ''}the routine “${what}” has never run.`,
+  hcOften: (what, who, n) => `${who ? `${who}: ` : ''}the routine “${what}” runs about ${n} times a day.`,
+  hcIdle: (who, n) => `${who} has not been used for ${n} days.`,
+  hcNoRoutines: 'The routines could not be read, so they are not checked.',
+  hcSomeRoutines: 'Not every agent’s routines were read, so not all are checked.',
+  hcNoTeam: 'The team could not be read, so who is unused is not checked.',
+  hcSomeUse: (names, n) => `The last use of ${names} is not known, so ${n === 1 ? 'it is' : 'they are'} not checked.`,
+  hcChatsAll: 'A question waiting inside a chat is shown on Home for every agent.',
+  hcChatsSome: names => `A question waiting inside a chat is confirmed to show on Home for: ${names}. Not yet for the others.`,
+  hcChatsNone: 'Questions waiting inside a chat are not shown yet: no agent reports them.'
+})
+Object.assign(STRINGS.nl, {
+  hcTitle: 'Gezondheidscheck van het team',
+  hcReading: 'Het team wordt nagekeken',
+  hcFine: 'Er valt niets op.',
+  hcNever: (what, who) => `${who ? `${who}: ` : ''}de routine “${what}” heeft nog nooit gedraaid.`,
+  hcOften: (what, who, n) => `${who ? `${who}: ` : ''}de routine “${what}” draait ongeveer ${n} keer per dag.`,
+  hcIdle: (who, n) => `${who} is ${n} dagen niet gebruikt.`,
+  hcNoRoutines: 'De routines konden niet worden gelezen, dus die zijn niet nagekeken.',
+  hcSomeRoutines: 'Niet van elke agent zijn de routines gelezen, dus niet alles is nagekeken.',
+  hcNoTeam: 'Het team kon niet worden gelezen, dus wie niet gebruikt wordt is niet nagekeken.',
+  hcSomeUse: names => `Het laatste gebruik van ${names} is niet bekend, dus dat is niet nagekeken.`,
+  hcChatsAll: 'Een vraag die in een chat wacht, staat voor elke agent op Home.',
+  hcChatsSome: names => `Dat een vraag die in een chat wacht op Home staat, is bevestigd voor: ${names}. Voor de anderen nog niet.`,
+  hcChatsNone: 'Vragen die in een chat wachten worden nog niet getoond: geen agent meldt ze.'
+})
+Object.assign(STRINGS.fr, {
+  hcTitle: 'Bilan de santé de l’équipe',
+  hcReading: 'Vérification de l’équipe',
+  hcFine: 'Rien à signaler.',
+  hcNever: (what, who) => `${who ? `${who}\u00a0: ` : ''}la routine «\u00a0${what}\u00a0» n’a jamais tourné.`,
+  hcOften: (what, who, n) => `${who ? `${who}\u00a0: ` : ''}la routine «\u00a0${what}\u00a0» tourne environ ${n} fois par jour.`,
+  hcIdle: (who, n) => `${who} n’a pas été utilisé depuis ${n} jours.`,
+  hcNoRoutines: 'Les routines n’ont pas pu être lues\u00a0: elles ne sont pas vérifiées.',
+  hcSomeRoutines: 'Les routines de certains agents n’ont pas été lues\u00a0: tout n’est pas vérifié.',
+  hcNoTeam: 'L’équipe n’a pas pu être lue\u00a0: les agents inutilisés ne sont pas vérifiés.',
+  hcSomeUse: names => `La dernière utilisation de ${names} n’est pas connue\u00a0: elle n’est pas vérifiée.`,
+  hcChatsAll: 'Une question en attente dans une discussion est affichée sur l’accueil pour chaque agent.',
+  hcChatsSome: names => `L’affichage sur l’accueil d’une question en attente dans une discussion est confirmé pour\u00a0: ${names}. Pas encore pour les autres.`,
+  hcChatsNone: 'Les questions en attente dans une discussion ne sont pas encore affichées\u00a0: aucun agent ne les signale.'
+})
 // >>> projects-board (M594): the console's Projects and each project's Kanban board, and one card, READ ONLY. Every call is a GET through `get`.
 // The writes (M595) are not here: the menu, the drag and the new card are in the `board-actions` block below, and `act` (from `boardActs`) is all a card and a column
 // are handed of it. This block only draws and reads.
@@ -7965,7 +8266,7 @@ const groupsOfRows = (rows, all) => {
   return none.length ? [...groups, { key: '', name: '', rows: none }] : groups
 }
 // Console status on Home: the two counts of /brief and native Cron's jobs (GET /cron/jobs), each as the console says it. The gateway is the host's own and has no console route.
-const useCron = () => useQuery({ queryKey: [ID, 'cron', useScope()], queryFn: () => get('/cron/jobs?agent=all'), staleTime: 300000, refetchOnWindowFocus: false, retry: 0 })
+const useCron = () => useQuery({ queryKey: [ID, 'cron', useScope()], queryFn: () => get('/cron/jobs?agent=all'), staleTime: 300000, refetchInterval: 300000, refetchOnWindowFocus: false, retry: 0 })
 const cronWords = (q, w) => {
   const d = q.data
   const jobs = isObj(d) && Array.isArray(d.jobs) ? d.jobs.filter(isObj) : null
@@ -7975,7 +8276,7 @@ const cronWords = (q, w) => {
 
   const done = j => (j.state || j.status) === 'completed'
   const paused = jobs.filter(j => !done(j) && (j.paused === true || j.enabled === false || j.state === 'paused')).length
-  const failing = jobs.filter(j => String(j.last_status || j.status || j.last_run_status || '').toLowerCase() === 'failed' || j.last_error || j.state === 'error').length
+  const failing = jobs.filter(j => cronKinds(j).length).length
 
   return failing
     ? { v: w('{n} of {total} failing', { n: failing, total: jobs.length }), note: '', tone: RED }
@@ -8084,18 +8385,21 @@ const onlyTop = (list, of) => {
   return at.length === 1 ? String(at[0].id) : ''
 }
 
-// The sentence. "Nothing needs you" only when the tickets were read whole; a partial or old read says "at least".
-function Headline({ tk, sure, err, working, t }) {
+// The sentence. "Nothing needs you" only when the tickets were read whole and no chat waits (or that could not be read); a partial or old read says "at least".
+function Headline({ tk, sure, err, working, chats, t }) {
   const n = tk ? tk.total : 0
   const part = workingLine(t, working)
   let need = ''
 
-  if (tk && !err) need = sure ? (n ? t.needN(n) : t.needNone) : n ? t.needAtLeast(n) : ''
+  if (tk && !err) need = n ? (sure ? t.needN(n) : t.needAtLeast(n)) : sure && chats.clear ? t.needNone : ''
+
+  const inChat = chats.agents ? t.needChats(chats.agents) : ''
 
   const off = tk && !err && tk.later && tk.later.length ? t.putOffN(tk.later.length) : ''
 
-  return part || need
+  return part || need || inChat
     ? h('p', { role: 'status', dir: 'auto', style: { ...wrap, margin: 0, fontSize: '1.15rem', fontWeight: 500 } }, part, part && need ? ' ' : '', need ? h('strong', { style: { color: n ? ORANGE : 'inherit' } }, need) : null,
+        inChat ? h('strong', { style: { color: inChat ? ORANGE : 'inherit' } }, part || need ? ' ' : '', inChat) : null,
         off ? h('span', { style: { ...muted, fontSize: '0.9rem', marginInlineStart: '0.5rem' } }, off) : null)
     : null
 }
@@ -8140,6 +8444,266 @@ function TopThree({ tk, t, w, go }) {
     line ? h('p', { key: 'l', style: quiet2 }, line) : null
   ], btn(t.allWaiting(T), go, 'all', { ...linkBtn, color: PRIMARY, fontWeight: 700 }))
 }
+// M630: Home names what failed today: routines (error, result not delivered, blocked on its config) and agent runs (failed, cut short, rate limited, stuck). The routine
+// rule is the web console's (dist/hermes.js attentionReasons); the runs are GET /health/today. A read that failed is said, and then nothing claims that nothing failed.
+const WRONG_SHOW = 8
+const ROUTINES_HASH = '#/jobs'
+
+// Native's own fields, as the console reads them. Empty = this routine needs nobody.
+const cronKinds = j => {
+  const s = text(j.last_status || j.status || j.last_run_status).toLowerCase()
+
+  return [
+    s === 'error' || s === 'failed' || j.last_error || j.state === 'error' || Number(j.failure_streak) > 0 || j.last_fire_error ? 'error' : '',
+    s === 'delivery_failed' || j.last_delivery_error ? 'delivery' : '',
+    s === 'blocked_config' ? 'config' : ''
+  ].filter(Boolean)
+}
+const KIND_WORD = { error: 'kindError', delivery: 'kindDelivery', config: 'kindConfig' }
+
+const useToday = () => useQuery({ queryKey: [ID, 'today', useScope()], queryFn: () => get('/health/today'), staleTime: 120000, refetchInterval: 120000, refetchOnWindowFocus: false, retry: 0 })
+
+// What failed, as rows of one shape: { key, what, who, how }: today's first (routines, the fleet watch's open faults, runs), then routines whose error is older or
+// that are paused. A routine already named is not named again for its run.
+function wrongRows(t, cron, today, nameOf) {
+  const who = id => (id ? nameOf(id) : '')
+  const jobs = isObj(cron) && Array.isArray(cron.jobs) ? cron.jobs.filter(isObj) : []
+  const d = isObj(today) ? today : {}
+  const began = (isObj(d.day) && Number(d.day.start)) || Date.now() / 1000 - 86400
+  const routines = jobs.map((j, i) => ({ j, i, kinds: cronKinds(j) })).filter(x => x.kinds.length).map(({ j, i, kinds }) => {
+    const paused = j.state === 'paused' || j.enabled === false
+    const last = instant(j.last_run_at)
+    const age = paused ? t.kindPaused : last > 0 && last < began ? t.lastRan(ago(t, last)) : ''
+
+    return { key: `j${i}`, what: safeLine(j.name || j.id, 80), name: text(j.name), profile: text(j.profile), agent: text(j.profile), who: who(text(j.profile)), how: [...kinds.map(k => t[KIND_WORD[k]]), age].filter(Boolean).join(', '), routine: true, old: Boolean(age) }
+  })
+  const list = v => (Array.isArray(v) ? v.filter(isObj) : [])
+  const named = new Set(routines.map(r => `${r.profile}\n${r.name}`))
+  const runRow = (key, x, what, how) => ({ key, what: safeLine(what, 80) || t.runUnnamed, agent: text(x.agent), who: who(text(x.agent)), how })
+  const faults = list(isObj(d.needs_a_look) && d.needs_a_look.faults).map((x, i) => ({ ...runRow(`w${i}`, { agent: x.profile }, x.job_name, t.watchFault) }))
+  const failed_ = list(isObj(d.needs_a_look) && d.needs_a_look.failed_runs)
+    .filter(x => !(x.kind === 'cron_execution' && named.has(`${text(x.agent)}\n${text(x.name)}`)))
+    .map((x, i) => runRow(`f${i}`, x, x.name || x.trigger, x.count > 1 ? t.runFailedN(x.count) : t.runFailed))
+  const cut_ = list(d.interruptions).map((x, i) => runRow(`i${i}`, x, x.title, x.state === 'resumed' ? t.runCutResumed : t.runCut))
+  const limited = list(isObj(d.provider_limits) && d.provider_limits.runs).map((x, i) => runRow(`l${i}`, x, x.title, x.state === 'resumed' ? t.runLimitResumed : t.runLimit))
+
+  return [...routines.filter(r => !r.old), ...faults, ...failed_, ...cut_, ...limited, ...routines.filter(r => r.old)]
+}
+
+// The fleet watch's own standing: not read, out of date or read in part is said, never taken as no faults.
+const watchGap = (t, w_) => (!isObj(w_) ? '' : w_.available === false ? t.watchUnread : w_.stale ? t.watchStale : Array.isArray(w_.unread) && w_.unread.length ? t.watchPartial : '')
+
+function WentWrong({ t, w, base, names }) {
+  const cron = useCron()
+  const today = useToday()
+  const cd = cron.data
+  const td = today.data
+  // A person who may not see the day (403) is told nothing about it.
+  const closed = today.isError && statusOf(today.error) === 403
+  const rows = wrongRows(t, cd, td, id => officeLabel('', (names && names.get(id)) || '', id))
+  const cronBad = (cron.isError && !cd) || Boolean(cd && !Array.isArray(cd.jobs))
+  const gaps = [
+    cronBad ? t.wrongNoRoutines : '',
+    !cronBad && isObj(cd) && isObj(cd.errors) && Object.keys(cd.errors).length ? t.wrongSomeRoutines : '',
+    !closed && today.isError && !td ? t.wrongNoRuns : '',
+    isObj(td) && isObj(td.runs) && td.runs.available === false ? t.wrongSomeRuns : '',
+    watchGap(t, isObj(td) && td.fleet_watch),
+    (cron.isError && cd) || (today.isError && td) ? t.stale : ''
+  ].filter(Boolean)
+  const reading = (!cd && !cron.isError) || (!td && !today.isError)
+
+  if (closed && !rows.length && !gaps.length) return null
+
+  const go = base && screenLink(base, ROUTINES_HASH)
+  const shown = rows.slice(0, WRONG_SHOW)
+
+  return block('wrong', t.wrongTitle, [
+    rows.length
+      ? h('ul', { key: 'r', style: listBox },
+        ...shown.map((r, i) => h('li', { key: r.key, dir: 'auto', style: { listStyle: 'none', display: 'flex', flexWrap: 'wrap', gap: '0.15rem 1rem', justifyContent: 'space-between', padding: '0.7rem 1rem', borderBottom: i < shown.length - 1 ? STROKE : 0 } },
+          h('span', { style: { ...wrap, fontSize: '0.9rem', fontWeight: 600, flex: '1 1 14rem' } }, r.what, r.who ? h('span', { style: { ...muted, fontWeight: 400 } }, ` · ${r.who}`) : null),
+          h('span', { style: { ...wrap, fontSize: '0.8rem' } }, r.routine ? t.wrongRoutine(r.how) : r.how),
+          fixIt(t, r))))
+      : null,
+    rows.length > shown.length ? h('p', { key: 'm', style: quiet2 }, t.moreT(rows.length - shown.length)) : null,
+    ...gaps.map((g, i) => h('p', { key: `g${i}`, role: 'status', style: warn }, g)),
+    !rows.length && !gaps.length ? h('p', { key: 'n', role: 'status', style: quiet2 }, reading ? t.wrongReading : t.wrongNone) : null
+  ], go ? btn(t.wrongOpen, goTo(go), 'jobs', { ...linkBtn, color: PRIMARY, fontWeight: 700 }) : null)
+}
+
+// M631: an agent stopped inside a chat on a person (GET /chat-waits, written by the chat-waits hooks). Shown, and the chat opened; nothing here answers or approves.
+const CHAT_WAIT_WORD = { approval: 'waitApproval', question: 'waitQuestion', secret: 'waitSecret' }
+const chatWaitsRead = () => get('/chat-waits').then(a => {
+  if (!isObj(a) || !Array.isArray(a.waits)) throw new Error('the chat waits are not a list')
+
+  return a
+})
+const useChatWaits = () => useQuery({ queryKey: [ID, 'chatwaits', useScope()], queryFn: chatWaitsRead, staleTime: 15000, refetchInterval: 30000, refetchOnWindowFocus: false, retry: 0 })
+// What the chats mean for "nothing needs you": how many agents wait, and whether it may be said. A person who may not see them (403), or a console without the
+// route (404), is not held back by them.
+const chatsClosed = q => q.isError && [403, 404].includes(statusOf(q.error))
+function chatState(q) {
+  const closed = chatsClosed(q)
+  const rows = !closed && q.data && Array.isArray(q.data.waits) ? q.data.waits.filter(isObj) : []
+  const read = Boolean(q.data && q.data.available !== false && !q.isError)
+
+  return { agents: new Set(rows.map(x => text(x.profile))).size, clear: !rows.length && (closed || read), looking: !closed && !q.data && !q.isError }
+}
+// Where a prompt that this app cannot answer was asked.
+const whereWord = (t, p) => (p === 'cli' ? t.inTerminal : cap1(text(p)))
+const openChatOf = w_ => (w_.app !== false && typeof host.openSession === 'function' && text(w_.session_id)
+  ? () => (answering() ? undefined : Promise.resolve().then(() => host.openSession(text(w_.session_id), { profile: text(w_.profile) })).catch(() => undefined))
+  : null)
+
+function ChatWaits({ t, names }) {
+  const q = useChatWaits()
+  const d = q.data
+  const closed = chatsClosed(q)
+  const rows = d && Array.isArray(d.waits) ? d.waits.filter(isObj) : []
+  const bad = !closed && (q.isError || (d && d.available === false))
+
+  if (!rows.length && !bad) return null
+
+  return block('chatwaits', t.waitTitle, [
+    bad ? h('p', { key: 'e', role: 'status', style: warn }, t.waitUnread) : null,
+    rows.length ? h('ul', { key: 'r', style: listBox }, rows.map((x, i) => {
+      const name = officeLabel('', (names && names.get(x.profile)) || '', text(x.profile) || '?')
+      const open = openChatOf(x)
+
+      return h('li', { key: `${x.profile}${x.session_id}${x.since}`, style: { listStyle: 'none', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem 1rem', justifyContent: 'space-between', padding: '0.7rem 1rem', borderBottom: i < rows.length - 1 ? STROKE : 0 } },
+        h('span', { dir: 'auto', style: { ...wrap, fontSize: '0.9rem', flex: '1 1 14rem' } }, t[CHAT_WAIT_WORD[x.kind] || 'waitQuestion'](name), h('span', { style: { ...muted, fontSize: '0.78rem', marginInlineStart: '0.5rem' } }, ago(t, x.since)),
+          x.app === false ? h('span', { style: { ...muted, fontSize: '0.78rem', display: 'block' } }, t.answerIn(whereWord(t, x.platform))) : null),
+        open ? h('button', { type: 'button', 'aria-label': t.waitOpenOf(name), style: { ...button, minHeight: tapMin('2.1rem') }, ...ring, onClick: open }, t.waitOpen) : null)
+    })) : null
+  ])
+}
+
+Object.assign(STRINGS.en, {
+  waitMany: n => `${n} agents wait inside a chat`,
+  waitChatsOne: (who, n) => `${who} waits for you in ${n} chats`,
+  needChats: n => (n === 1 ? '1 agent waits inside a chat.' : `${n} agents wait inside a chat.`),
+  noTicketWaits: 'No ticket is waiting on you.',
+  stuckOnly: n => (n === 1 ? 'Nothing has moved it for days.' : 'Nothing has moved them for days.'),
+  answerIn: where => `Answer it in ${where}.`,
+  inTerminal: 'the terminal',
+  kindPaused: 'paused',
+  lastRan: when => `last run ${when}`,
+  watchFault: 'Open fault (fleet watch)',
+  watchUnread: 'The fleet watch could not be read, so a fault may be missing.',
+  watchStale: 'The fleet watch is out of date, so a fault may be missing.',
+  watchPartial: 'The fleet watch did not read every agent, so a fault may be missing.',
+  wrongTitle: 'Went wrong',
+  wrongReading: 'Reading what failed today',
+  wrongNone: 'No routine is failing and no agent run failed today.',
+  wrongRoutine: how => `Routine: ${how}`,
+  kindError: 'error',
+  kindDelivery: 'result not delivered',
+  kindConfig: 'blocked on its settings',
+  runFailed: 'Run failed',
+  runFailedN: n => `Run failed ${n} times`,
+  runCut: 'Run cut short',
+  runCutResumed: 'Run cut short, ran again since',
+  runLimit: 'Run stopped on a usage limit',
+  runLimitResumed: 'Run stopped on a usage limit, ran again since',
+  runUnnamed: 'A run without a name',
+  wrongNoRoutines: 'The routines could not be read, so a failed one may be missing.',
+  wrongSomeRoutines: 'Not every agent’s routines were read, so a failed one may be missing.',
+  wrongNoRuns: 'Today’s runs could not be read, so a failed one may be missing.',
+  wrongSomeRuns: 'Not all of today’s records could be read, so this may not be everything.',
+  wrongOpen: 'Open routines →',
+  waitTitle: 'Waiting inside a chat',
+  waitApproval: n => `${n} waits for your permission in a chat`,
+  waitQuestion: n => `${n} has a question in a chat`,
+  waitSecret: n => `${n} waits for a password or key in a chat`,
+  waitOpen: 'Open chat',
+  waitOpenOf: n => `Open the chat with ${n}`,
+  waitUnread: 'It could not be read whether an agent is waiting inside a chat.',
+  waitLooking: 'Looking whether an agent waits inside a chat.'
+})
+Object.assign(STRINGS.nl, {
+  waitMany: n => `${n} agenten wachten in een chat`,
+  waitChatsOne: (who, n) => `${who} wacht in ${n} chats op je`,
+  needChats: n => (n === 1 ? '1 agent wacht in een chat.' : `${n} agenten wachten in een chat.`),
+  noTicketWaits: 'Er wacht geen ticket op je.',
+  stuckOnly: n => (n === 1 ? 'Er is al dagen niets mee gebeurd.' : 'Er is al dagen niets mee gebeurd.'),
+  answerIn: where => `Beantwoord het in ${where}.`,
+  inTerminal: 'de terminal',
+  kindPaused: 'gepauzeerd',
+  lastRan: when => `laatst gedraaid ${when}`,
+  watchFault: 'Open storing (fleet watch)',
+  watchUnread: 'De fleet watch kon niet worden gelezen, dus er kan een storing ontbreken.',
+  watchStale: 'De fleet watch is verouderd, dus er kan een storing ontbreken.',
+  watchPartial: 'De fleet watch heeft niet elke agent gelezen, dus er kan een storing ontbreken.',
+  wrongTitle: 'Misgegaan',
+  wrongReading: 'Lezen wat vandaag misging',
+  wrongNone: 'Er faalt geen routine en er is vandaag geen run van een agent mislukt.',
+  wrongRoutine: how => `Routine: ${how}`,
+  kindError: 'fout',
+  kindDelivery: 'resultaat niet afgeleverd',
+  kindConfig: 'geblokkeerd door de instellingen',
+  runFailed: 'Run mislukt',
+  runFailedN: n => `Run ${n} keer mislukt`,
+  runCut: 'Run afgebroken',
+  runCutResumed: 'Run afgebroken, draaide daarna opnieuw',
+  runLimit: 'Run gestopt door een gebruikslimiet',
+  runLimitResumed: 'Run gestopt door een gebruikslimiet, draaide daarna opnieuw',
+  runUnnamed: 'Een run zonder naam',
+  wrongNoRoutines: 'De routines konden niet worden gelezen, dus er kan een mislukte ontbreken.',
+  wrongSomeRoutines: 'Niet van elke agent zijn de routines gelezen, dus er kan een mislukte ontbreken.',
+  wrongNoRuns: 'De runs van vandaag konden niet worden gelezen, dus er kan een mislukte ontbreken.',
+  wrongSomeRuns: 'Niet alles van vandaag kon worden gelezen, dus dit is misschien niet alles.',
+  wrongOpen: 'Routines openen →',
+  waitTitle: 'Wacht in een chat',
+  waitApproval: n => `${n} wacht in een chat op je toestemming`,
+  waitQuestion: n => `${n} heeft in een chat een vraag`,
+  waitSecret: n => `${n} wacht in een chat op een wachtwoord of sleutel`,
+  waitOpen: 'Chat openen',
+  waitOpenOf: n => `De chat met ${n} openen`,
+  waitUnread: 'Er kon niet worden gelezen of een agent in een chat wacht.',
+  waitLooking: 'Even kijken of een agent in een chat wacht.'
+})
+Object.assign(STRINGS.fr, {
+  waitMany: n => `${n} agents attendent dans une discussion`,
+  waitChatsOne: (who, n) => `${who} vous attend dans ${n} discussions`,
+  needChats: n => (n === 1 ? '1 agent attend dans une discussion.' : `${n} agents attendent dans une discussion.`),
+  noTicketWaits: 'Aucun ticket ne vous attend.',
+  stuckOnly: n => (n === 1 ? 'Rien ne l’a fait avancer depuis des jours.' : 'Rien ne les a fait avancer depuis des jours.'),
+  answerIn: where => `Répondez dans ${where}.`,
+  inTerminal: 'le terminal',
+  kindPaused: 'en pause',
+  lastRan: when => `dernière exécution ${when}`,
+  watchFault: 'Panne ouverte (fleet watch)',
+  watchUnread: 'La fleet watch n’a pas pu être lue\u00a0: une panne peut manquer.',
+  watchStale: 'La fleet watch est périmée\u00a0: une panne peut manquer.',
+  watchPartial: 'La fleet watch n’a pas lu tous les agents\u00a0: une panne peut manquer.',
+  wrongTitle: 'Ce qui a échoué',
+  wrongReading: 'Lecture de ce qui a échoué aujourd’hui',
+  wrongNone: 'Aucune routine n’est en échec et aucune exécution d’agent n’a échoué aujourd’hui.',
+  wrongRoutine: how => `Routine\u00a0: ${how}`,
+  kindError: 'erreur',
+  kindDelivery: 'résultat non remis',
+  kindConfig: 'bloquée par sa configuration',
+  runFailed: 'Exécution en échec',
+  runFailedN: n => `Exécution en échec ${n} fois`,
+  runCut: 'Exécution interrompue',
+  runCutResumed: 'Exécution interrompue, relancée depuis',
+  runLimit: 'Exécution arrêtée par une limite d’utilisation',
+  runLimitResumed: 'Exécution arrêtée par une limite d’utilisation, relancée depuis',
+  runUnnamed: 'Une exécution sans nom',
+  wrongNoRoutines: 'Les routines n’ont pas pu être lues\u00a0: un échec peut manquer.',
+  wrongSomeRoutines: 'Les routines de certains agents n’ont pas été lues\u00a0: un échec peut manquer.',
+  wrongNoRuns: 'Les exécutions du jour n’ont pas pu être lues\u00a0: un échec peut manquer.',
+  wrongSomeRuns: 'Tout n’a pas pu être lu aujourd’hui\u00a0: la liste peut être incomplète.',
+  wrongOpen: 'Ouvrir les routines →',
+  waitTitle: 'En attente dans une discussion',
+  waitApproval: n => `${n} attend votre autorisation dans une discussion`,
+  waitQuestion: n => `${n} vous pose une question dans une discussion`,
+  waitSecret: n => `${n} attend un mot de passe ou une clé dans une discussion`,
+  waitOpen: 'Ouvrir la discussion',
+  waitOpenOf: n => `Ouvrir la discussion avec ${n}`,
+  waitUnread: 'Impossible de savoir si un agent attend dans une discussion.',
+  waitLooking: 'Recherche d’un agent en attente dans une discussion.'
+})
 // Home: the console's Home without its composer, a block each; a block that fails says one quiet line and the others still show.
 // The brief shows three entries a section and cuts each at 160 characters until the section is opened.
 const LABELS_SHOW = 6
@@ -8158,7 +8722,7 @@ const listBox = { border: STROKE, borderRadius: '14px', background: CARD, overfl
 const quiet2 = { ...muted, margin: 0, fontSize: '0.875rem' }
 
 // What needs you when no ticket is drawn above (M624: waiting tickets are TopThree's), in the console's own states (the lane unread, no count, only stuck missions, nothing). `go` opens the app's own Waiting page.
-function NeedsYou({ tk, err, cause, w, t, go, sure, partial }) {
+function NeedsYou({ tk, err, cause, w, t, go, sure, partial, chats }) {
   const T = tk ? tk.total : 0
   const S = tk ? tk.stuck.total : 0
   let tile
@@ -8184,8 +8748,13 @@ function NeedsYou({ tk, err, cause, w, t, go, sure, partial }) {
   } else if (S > 0) {
     tile = String(S)
     head = many(S, '{n} stuck missions to look at', '{n} stuck mission to look at')
-    line = w(S === 1 ? 'Nothing has moved it for days. No agent is asking you for anything.' : 'Nothing has moved them for days. No agent is asking you for anything.')
+    line = chats.clear ? w(S === 1 ? 'Nothing has moved it for days. No agent is asking you for anything.' : 'Nothing has moved them for days. No agent is asking you for anything.') : t.stuckOnly(S)
     act = open()
+  } else if (!chats.clear) {
+    // No ticket waits, but a chat does, or whether one does is not known: nothing is called clear.
+    tile = chats.agents ? String(chats.agents) : '?'
+    head = chats.agents ? t.needChats(chats.agents) : t.noTicketWaits
+    line = chats.agents ? t.noTicketWaits : chats.looking ? t.waitLooking : t.waitUnread
   } else {
     tile = '0'
     clear = true
@@ -8343,6 +8912,7 @@ function HomePage() {
 
   useAnswerFlow()
   useEffect(() => resetUI, [scope])
+  useDemo()
 
   const w = t.w
   const tickets = useTickets()
@@ -8351,6 +8921,7 @@ function HomePage() {
   const day = useDay()
   const feed = useFeed()
   const work = useWorking()
+  const chats = chatState(useChatWaits())
   const tk = tickets.data
   const hm = home.data
   const okT = ok(tk)
@@ -8378,16 +8949,21 @@ function HomePage() {
     // M624: something waiting is drawn as the three that come first; every other state (nothing, failed, not counted) stays the console's own card.
     body.push(okT && !err && tk.total > 0
       ? h(TopThree, { key: 'ny', tk, t, w, go })
-      : h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, cause: tickets.error, w, t, go, sure, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
+      : h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, cause: tickets.error, w, t, go, sure, chats, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
   }
 
+  const names = (okT && tk.names) || null
+  const people = work.data && work.data.people ? new Map(work.data.people.map(x => [x.id, x.name])) : names
+
+  // M631 then M630: who is stopped in a chat, then what failed, above the day's blocks.
+  body.push(h(ChatWaits, { key: 'cw', t, names: people }), h(WentWrong, { key: 'ww', t, w, base, names: people }), h(HomeSignals, { key: 'sig', t, names: people }))
   body.push(h(Schedule, { key: 'sc', q: day, w, t, base }), h(ConsoleStatus, { key: 'cs', q: home, w }), h(Activity, { key: 'ac', q: feed, w, t, base }), h(Brief, { key: 'br', q: home, w, t, base, rows: okT ? tk.rows : [] }))
-  body.push(openBtn(base || null, t), h(NoteSwitch, { key: 'note', t }), hasTeamPanel() ? h('button', { key: 'team', type: 'button', style: { ...linkBtn, color: PRIMARY, alignSelf: 'flex-start' }, ...ring, onClick: openTeam }, t.palTeam) : null, h('p', { key: 'pv', style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.pageVersion(PAGE_VERSION)))
+  body.push(openBtn(base || null, t), h(NoteSwitch, { key: 'note', t }), h(AppSwitches, { key: 'sw', t }), hasTeamPanel() ? h('button', { key: 'team', type: 'button', style: { ...linkBtn, color: PRIMARY, alignSelf: 'flex-start' }, ...ring, onClick: openTeam }, t.palTeam) : null, h('p', { key: 'pv', style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.pageVersion(PAGE_VERSION)))
 
   return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '2.25rem 1.5rem' }) },
     h('div', { style: flex('1.25rem', { width: '100%', maxWidth: '84rem', marginInline: 'auto' }) },
       h('h1', { style: { fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-0.025em', margin: '0 0 0.25rem' } }, w(hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (name ? ', ' : ''), name ? h('span', { dir: 'auto', style: { textTransform: 'capitalize' } }, name) : null, '.'),
-      h(Headline, { tk: okT ? tk : null, sure, err, working: work.data && !work.isError ? work.data.names : null, t }),
+      h(Headline, { tk: okT ? tk : null, sure, err, working: work.data && !work.isError ? work.data.names : null, chats, t }),
       // A second door to the team panel, at the top (M629).
       hasTeamPanel() ? h('button', { key: 'teamTop', type: 'button', style: { ...button, alignSelf: 'flex-start', minHeight: tapMin('2rem') }, ...ring, onClick: openTeam }, t.palTeam) : null,
       ...body))
@@ -8456,6 +9032,409 @@ const paperCss = rows => {
   return rules.join('\n')
 }
 
+// M634 to M643: cards in chat, a working agent's step, a backup model, a routine's latest result, plan limits, "Fix it", memory nearly full, pairing requests,
+// Stop, and the demo switch's place. Each read is the console's own (GET /agent-signals, /usage/limits, /memory/fill, /pairing/pending, /kanban/workers/active);
+// the only two writes are the card switch and Stop (block "signals-write"), and Stop asks first.
+
+// >>> signals-write
+const SIG_WRITES = new Set(['POST /agent-signals/cards', 'POST /kanban/runs/{id}/terminate', 'PATCH /kanban/tasks/{id}'])
+const sigRoute = (verb, path) => `${verb} ${path.split('?')[0].replace(/^\/kanban\/runs\/\d+\/terminate$/, '/kanban/runs/{id}/terminate').replace(/^\/kanban\/tasks\/t_[0-9a-f]+$/, '/kanban/tasks/{id}')}`
+// One request, no retry.
+async function sigDoor(verb, path, body) {
+  if (!SIG_WRITES.has(sigRoute(verb, path))) throw new Error('this page does not write there')
+
+  const o = { method: verb, timeoutMs: LIMIT }
+
+  if (body !== undefined) o.body = body
+
+  return within(CTX.rest(path, o), LIMIT)
+}
+const setCards = (on, first) => sigDoor('POST', '/agent-signals/cards', first ? { on, first } : { on })
+const onBoard = board => (board ? `?board=${enc(board)}` : '')
+const STOP_WHY = 'stopped from the Team panel'
+const stopRun = (run, board) => sigDoor('POST', `/kanban/runs/${Math.trunc(Number(run))}/terminate${onBoard(board)}`, { reason: STOP_WHY })
+// Terminate puts the card back in Ready, where Hermes may start it again at once; parked, it stays until a person moves it.
+const parkCard = (id, board) => sigDoor('PATCH', `/kanban/tasks/${enc(id)}${onBoard(board)}`, { status: 'scheduled', block_reason: STOP_WHY })
+// <<< signals-write
+
+const sigList = (a, key) => (isObj(a) && Array.isArray(a[key]) ? a[key].filter(isObj) : [])
+const signalsRead = () => get('/agent-signals').then(a => {
+  if (!isObj(a) || !Array.isArray(a.steps)) throw new Error('the signals are not an answer')
+
+  return a
+})
+const useSignals = () => useQuery({ queryKey: [ID, 'signals', useScope()], queryFn: signalsRead, staleTime: 15000, refetchInterval: 30000, refetchOnWindowFocus: false, retry: 0 })
+const stepOf = (data, profile) => sigList(data, 'steps').find(s => s.profile === profile) || null
+const fallbackOf = (data, profile) => sigList(data, 'fallbacks').find(s => s.profile === profile) || null
+const stepWords = (t, s) => t.stepLine(s.n, s.total, safeLine(s.text, 120))
+const WHY = { rate_limit: 'whyLimit', billing: 'whyBilling', auth: 'whyAuth', overloaded: 'whyBusy', timeout: 'whySlow', server_error: 'whyBusy' }
+const fallbackWords = (t, f, name) => `${t.onBackup(name, safeLine(f.model, 60), safeLine(f.primary, 60))}${WHY[f.reason] ? ` (${t[WHY[f.reason]]})` : ''}`
+
+// The header's own read: kept here because the app asks for a chat's title in one go. Told to the app only when it changed.
+const SIG = { data: null, sig: '', busy: false }
+
+async function signalsTick() {
+  if (!CTX || SIG.busy || (typeof document === 'object' && document.visibilityState === 'hidden')) return
+
+  SIG.busy = true
+
+  try {
+    SIG.data = await signalsRead()
+  } catch (err) {
+    SIG.data = null
+  }
+
+  SIG.busy = false
+
+  const sig = JSON.stringify(sigList(SIG.data, 'steps').map(s => [s.profile, s.session_id, s.n, s.total]))
+
+  if (sig !== SIG.sig) {
+    SIG.sig = sig
+    chatTell()
+  }
+}
+// The step of this very chat, for its header: "2 of 4".
+const headerStep = stored => {
+  const s = sigList(SIG.data, 'steps').find(x => x.session_id === stored)
+
+  return s ? STRINGS[browserLang()].stepShort(s.n, s.total) : ''
+}
+
+// M634: a card the reply names, drawn only as far as the console confirms it. No button here approves or changes anything.
+const CARD_ID = /^t_[0-9a-f]{4,32}$/
+
+function ChatCard({ id, board }) {
+  const t = useLang()
+  useDemo()
+  const q = useQuery({ queryKey: [ID, 'chatcard', useScope(), board, id], queryFn: () => get(`/kanban/tasks/${enc(id)}?board=${enc(board)}`), staleTime: 60000, refetchInterval: 120000, refetchOnWindowFocus: false, retry: 0 })
+  const k = q.data && isObj(q.data.task) && text(q.data.task.id) === id ? q.data.task : null
+
+  if (!k) return null
+
+  const open = openCard(board, id)
+
+  return h('div', { role: 'group', 'aria-label': t.cardMade, style: { ...line, background: CARD, padding: '0.6rem 0.75rem', margin: '0.4rem 0', display: 'flex', flexWrap: 'wrap', gap: '0.4rem 0.75rem', alignItems: 'center', justifyContent: 'space-between' } },
+    h('div', { style: flex('0.1rem', { minWidth: 0, flex: '1 1 12rem' }) },
+      h('span', { style: { ...muted, fontSize: '0.72rem' } }, t.cardMade),
+      h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '0.9rem' } }, safeLine(k.title, MAX_TITLE) || t.untitled),
+      h('span', { dir: 'auto', style: { ...muted, fontSize: '0.78rem' } }, [safeLine(k.status, 30), safeLine(k.assignee, 40)].filter(Boolean).join(' · '))),
+    open ? h('button', { type: 'button', style: { ...button, minHeight: tapMin('2rem') }, ...ring, onClick: () => { if (!answering()) open() } }, t.cardOpen) : null)
+}
+
+const chatCardDirective = {
+  name: 'mc-card',
+  render: ({ attrs, streaming }) => {
+    const id = text(attrs && attrs.id)
+    const board = text(attrs && attrs.board)
+
+    return !streaming && CARD_ID.test(id) && /^[a-z0-9_-]{0,64}$/.test(board) ? h(ChatCard, { key: `${board}/${id}`, id, board }) : null
+  }
+}
+
+// M643: an agent's running cards in the Team panel, each with Stop, which asks first. Only Kanban runs: a chat is stopped in the chat.
+const useWorkers = () => useQuery({ queryKey: [ID, 'workers', useScope()], queryFn: () => get('/kanban/workers/active?board=all'), staleTime: 10000, refetchInterval: 30000, refetchOnWindowFocus: false, retry: 0 })
+
+function RunStop({ t, run, onDone }) {
+  const [stage, setStage] = useState('')
+  const title = safeLine(run.task_title || run.task_id, 80)
+  const send = () => {
+    setStage('sending')
+    stopRun(run.run_id, text(run.board)).then(
+      () => parkCard(text(run.task_id), text(run.board)).then(() => 'done', () => 'loose').then(got => {
+        setStage(got)
+        onDone(`${title}: ${got === 'done' ? t.stopDone : t.stopLoose}`) // the panel says it: this row leaves with the run
+      }),
+      err => setStage(statusOf(err) === 403 ? 'denied' : 'failed'))
+  }
+  const small = { ...button, minHeight: tapMin('1.8rem'), fontSize: '0.8rem' }
+  const said = stage === 'denied' ? t.stopDenied : stage === 'failed' ? t.stopFailed : ''
+
+  return h('div', { style: flex('0.25rem', { minWidth: 0 }) },
+    h('div', { style: { display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' } },
+      h('span', { dir: 'auto', style: { ...wrap, fontSize: '0.82rem', flex: '1 1 8rem' } }, t.stopRunning(title)),
+      !stage ? h('button', { type: 'button', 'aria-label': t.stopOf(title), style: small, ...ring, onClick: () => setStage('ask') }, t.stop) : null),
+    stage === 'ask' || stage === 'sending' ? h('div', { role: 'group', 'aria-label': t.stopOf(title), style: flex('0.3rem') },
+      h('span', { style: { fontSize: '0.82rem' } }, t.stopAsk),
+      h('div', { style: { display: 'flex', gap: '0.4rem', flexWrap: 'wrap' } },
+        h('button', { type: 'button', disabled: stage === 'sending', style: { ...small, fontWeight: 700 }, ...ring, onClick: send }, t.stopYes),
+        h('button', { type: 'button', disabled: stage === 'sending', style: small, ...ring, onClick: () => setStage('') }, t.stopNo))) : null,
+    said ? h('p', { role: 'status', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, said) : null)
+}
+// What the Team panel adds under one person.
+function mateSignals(t, signals, workers, p, redo) {
+  const s = stepOf(signals.data, p.id)
+  const f = fallbackOf(signals.data, p.id)
+  const runs = sigList(workers.data, 'workers').filter(r => r.profile === p.id && Number.isInteger(r.run_id))
+
+  return [
+    s ? h('span', { key: 'step', dir: 'auto', style: { ...wrap, fontSize: '0.8rem' } }, stepWords(t, s)) : null,
+    f ? h('span', { key: 'fb', role: 'status', style: { ...warn, fontSize: '0.8rem' } }, fallbackWords(t, f, p.name)) : null,
+    ...runs.slice(0, 3).map(r => h(RunStop, { key: `${text(r.board)}:${r.run_id}`, t, run: r, onDone: redo }))
+  ]
+}
+
+// M636: the newest result of one of the agent's routines. "Discuss" starts a draft; nothing is sent.
+function RoutineResult({ t, profile, name, cron }) {
+  const jobs = sigList(cron.data, 'jobs').filter(j => instant(j.last_run_at) > 0 && (!text(j.profile) || text(j.profile) === profile))
+  const job = jobs.sort((a, b) => instant(b.last_run_at) - instant(a.last_run_at))[0]
+  const id = job ? text(job.id) : ''
+  const q = useQuery({
+    queryKey: [ID, 'ag', 'routine', useScope(), profile, id, job ? instant(job.last_run_at) : 0],
+    enabled: Boolean(id),
+    staleTime: 300000,
+    refetchOnWindowFocus: false,
+    retry: 0,
+    queryFn: async () => {
+      const runs = await get(`/cron/jobs/${enc(id)}/runs?agent=${enc(profile)}`)
+      const last = sigList(runs, 'runs')[0]
+
+      if (!last || !text(last.session_id)) return { words: '' }
+
+      const page = await get(`/cron/jobs/${enc(id)}/runs/${enc(text(last.session_id))}/messages?agent=${enc(profile)}`)
+      const said = sigList(page, 'messages').filter(m => m.role === 'assistant' && text(m.text).trim()).pop()
+
+      return { words: said ? cut(text(said.text).replace(SECRETS, '…').trim(), 1200) : '' }
+    }
+  })
+
+  if (!id) return null
+
+  const title = safeLine(job.name || job.id, 80)
+  const words = (q.data && q.data.words) || ''
+
+  if (q.isError && statusOf(q.error) === 403) return null
+
+  return block('routine', t.routineTitle, [
+    h('p', { key: 'n', dir: 'auto', style: { ...wrap, margin: 0, fontWeight: 600, fontSize: '0.9rem' } }, `${title} · ${ago(t, instant(job.last_run_at))}`),
+    q.isError ? h('p', { key: 'e', role: 'status', style: warn }, t.routineUnread)
+      : !q.data ? h('p', { key: 'r', style: quiet2 }, t.routineReading)
+        : words ? h('p', { key: 'w', dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.85rem', whiteSpace: 'pre-wrap', maxHeight: '14rem', overflow: 'auto' } }, words) : h('p', { key: 'no', style: quiet2 }, t.routineNoWords),
+    words && canChat() ? h('button', { key: 'd', type: 'button', disabled: answering(), style: { ...button, alignSelf: 'flex-start' }, ...ring, onClick: () => discuss(profile, title, words, t.routineQuote(name)) }, t.routineDiscuss) : null
+  ])
+}
+
+const useMemoryFill = () => useQuery({ queryKey: [ID, 'memfill', useScope()], queryFn: () => get('/memory/fill'), staleTime: 300000, refetchOnWindowFocus: false, retry: 0 })
+const MEMORY_WORD = { 'MEMORY.md': 'memNotes', 'USER.md': 'memOwner' }
+
+// What the agent page adds: its step, a backup model, memory nearly full (a share, never a word of it) and its routine's latest result.
+function AgentSignals({ t, profile, name, cron }) {
+  const signals = useSignals()
+  const fill = useMemoryFill()
+  const s = stepOf(signals.data, profile)
+  const f = fallbackOf(signals.data, profile)
+  const limit = (fill.data && Number(fill.data.warn_at)) || 85
+  const full = sigList(fill.data, 'files').filter(x => x.profile === profile && Number(x.percent) >= limit)
+
+  return h('div', { style: flex('0.6rem') },
+    s ? h('p', { key: 's', role: 'status', dir: 'auto', style: { ...wrap, margin: 0, fontSize: '0.9rem', fontWeight: 600 } }, stepWords(t, s)) : null,
+    f ? h('p', { key: 'f', role: 'status', style: warn }, fallbackWords(t, f, name)) : null,
+    ...full.map(x => h('p', { key: x.file, role: 'status', style: warn }, t.memFull(name, t[MEMORY_WORD[x.file]] || text(x.file), Math.round(Number(x.percent))))),
+    h(RoutineResult, { key: 'r', t, profile, name, cron }))
+}
+
+const PROVIDER_WORD = { anthropic: 'Claude', 'openai-codex': 'Codex' }
+const useLimits = () => useQuery({ queryKey: [ID, 'limits', useScope()], queryFn: () => get('/usage/limits'), staleTime: 600000, refetchOnWindowFocus: false, retry: 0 })
+const usePairing = () => useQuery({ queryKey: [ID, 'pairing', useScope()], queryFn: () => get('/pairing/pending'), staleTime: 120000, refetchInterval: 120000, refetchOnWindowFocus: false, retry: 0 })
+
+// Home's blocks: agents on a backup model (M637), pairing requests (M642) and plan limits (M639). Nothing to say draws nothing.
+function HomeSignals({ t, names }) {
+  const signals = useSignals()
+  const limits = useLimits()
+  const pairing = usePairing()
+  const nameOf = id => officeLabel('', (names && names.get(id)) || '', text(id))
+  const backups = sigList(signals.data, 'fallbacks')
+  const asks = sigList(pairing.data, 'requests')
+  const unread = isObj(pairing.data) && Array.isArray(pairing.data.unread) ? pairing.data.unread : []
+  const plans = sigList(limits.data, 'plans')
+  const noPlan = isObj(limits.data) && Array.isArray(limits.data.unread) ? limits.data.unread : []
+  const row = (key, kids, last) => h('li', { key, dir: 'auto', style: { ...wrap, listStyle: 'none', padding: '0.6rem 1rem', borderBottom: last ? 0 : STROKE, fontSize: '0.88rem' } }, kids)
+
+  return h('div', { style: flex('1.25rem') },
+    backups.length ? block('backup', t.backupTitle, [h('ul', { key: 'l', style: listBox }, backups.map((f, i) => row(f.profile, fallbackWords(t, f, nameOf(f.profile)), i === backups.length - 1)))]) : null,
+    asks.length || unread.length ? block('pairing', t.pairTitle, [
+      asks.length ? h('ul', { key: 'l', style: listBox }, asks.map((x, i) => row(`${x.profile}${x.platform}${i}`, t.pairRow(safeLine(x.name, 60) || t.pairUnnamed, cap1(text(x.platform)), nameOf(x.profile), Number(x.age_minutes) || 0), i === asks.length - 1))) : null,
+      unread.length ? h('p', { key: 'u', role: 'status', style: warn }, t.pairUnread) : null,
+      h('p', { key: 'n', style: quiet2 }, t.pairNote)
+    ]) : null,
+    plans.length || noPlan.length ? block('limits', t.limitsTitle, [
+      ...plans.map(p => h('div', { key: p.provider, style: flex('0.3rem') },
+        h('span', { style: { fontWeight: 700, fontSize: '0.88rem' } }, PROVIDER_WORD[p.provider] || text(p.provider)),
+        ...sigList(p, 'windows').map((win, i) => {
+          const used = Math.max(0, Math.min(100, Math.round(Number(win.used_percent) || 0)))
+          const reset = Number(win.reset_at) > Date.now() / 1000 ? t.resetsIn(dur(t, Number(win.reset_at) - Date.now() / 1000)) : ''
+
+          return h('div', { key: i, style: flex('0.15rem') },
+            h('span', { style: { fontSize: '0.8rem' } }, [safeLine(win.label, 40), t.usedPct(used), reset].filter(Boolean).join(' · ')),
+            h('div', { role: 'meter', 'aria-label': `${PROVIDER_WORD[p.provider] || text(p.provider)} ${safeLine(win.label, 40)}`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': used, style: { height: '0.4rem', borderRadius: '999px', background: tint('var(--ui-text-secondary)', 20), overflow: 'hidden' } },
+              h('div', { style: { width: `${used}%`, height: '100%', background: used >= 90 ? 'var(--ui-red, var(--ui-text-primary))' : used >= 70 ? ORANGE : GREEN } })))
+        }))),
+      noPlan.length ? h('p', { key: 'u', role: 'status', style: quiet2 }, t.limitsUnread(noPlan.map(p => PROVIDER_WORD[p] || text(p)).join(', '))) : null
+    ]) : null)
+}
+
+// The two switches of this app, at the foot of Home: hide names for demos (M638) and cards in chats (M634).
+function AppSwitches({ t }) {
+  const demo = useDemo()
+  const signals = useSignals()
+  const [state, setState] = useState({ on: null, failed: false })
+  const cards = state.on === null ? Boolean(signals.data && signals.data.cards && signals.data.cards.on) : state.on
+  const flip = () => setCards(!cards).then(() => setState({ on: !cards, failed: false }), () => setState({ on: null, failed: true }))
+  const box = (key, checked, onClick, label, note) => h('div', { key, style: flex('0.1rem') },
+    h('button', { type: 'button', 'aria-pressed': checked ? 'true' : 'false', style: { ...button, alignSelf: 'flex-start', fontSize: '0.82rem', minHeight: tapMin('1.8rem') }, ...ring, onClick }, `${label}: ${checked ? t.switchOn : t.switchOff}`),
+    h('span', { style: { ...muted, fontSize: '0.75rem' } }, note))
+
+  return h('div', { style: flex('0.5rem') },
+    box('demo', demo, () => setDemo(!demo), t.demoLabel, DEMO.full ? `${t.demoNote} ${t.demoFull}` : t.demoNote),
+    signals.data ? box('cards', cards, flip, t.cardsLabel, t.cardsNote) : null,
+    state.failed ? h('p', { key: 'e', role: 'status', style: warn }, t.cardsFailed) : null)
+}
+
+// M640: "Fix it" on a failure: a draft in a chat with that agent, to read and send or not.
+const fixIt = (t, row) => (row.agent && canChat()
+  ? h('button', { type: 'button', 'aria-label': t.fixOf(row.what), disabled: answering(), style: { ...linkBtn, padding: 0, color: PRIMARY, fontWeight: 700, minHeight: tapMin('1.6rem') }, ...ring, onClick: () => discuss(row.agent, row.what, t.fixAsk(row.how), t.fixHead) }, t.fix)
+  : null)
+
+Object.assign(STRINGS.en, {
+  switchOn: 'on', switchOff: 'off',
+  stepLine: (n, total, words) => `${n} of ${total}: ${words}`,
+  stepShort: (n, total) => `${n} of ${total}`,
+  onBackup: (name, model, primary) => `${name} is answering with a backup model, ${model}: ${primary} failed`,
+  whyLimit: 'usage limit', whyBilling: 'billing', whyAuth: 'sign-in', whyBusy: 'provider trouble', whySlow: 'too slow',
+  backupTitle: 'On a backup model',
+  cardMade: 'Card created',
+  cardOpen: 'Open card',
+  stop: 'Stop',
+  stopOf: n => `Stop the run: ${n}`,
+  stopRunning: n => `Running: ${n}`,
+  stopAsk: 'Stop this run? The work in progress ends and the card is parked, so it does not start again by itself.',
+  stopYes: 'Yes, stop it',
+  stopNo: 'Keep it running',
+  stopDone: 'Stopped and parked. Move the card to Ready to start it again.',
+  stopLoose: 'Stopped, but the card could not be parked: it may start again. Look at the card.',
+  stopDenied: 'Only an administrator can stop a run.',
+  stopFailed: 'It could not be stopped from here. Look at the card: it may have finished already.',
+  routineTitle: 'Latest routine result',
+  routineReading: 'Reading the result',
+  routineUnread: 'The result could not be read.',
+  routineNoWords: 'This run left no text.',
+  routineDiscuss: 'Discuss',
+  routineQuote: n => `About the last result of ${n}'s routine:`,
+  memNotes: 'Its notes', memOwner: 'What it knows about you',
+  memFull: (name, file, pct) => `${name}'s memory is nearly full. ${file}: ${pct}% used.`,
+  pairTitle: 'Asking for bot access',
+  pairUnnamed: 'Someone without a name',
+  pairRow: (who, platform, agent, min) => `${who} on ${platform} asks to use ${agent}, ${min} min ago`,
+  pairUnread: 'Some pairing requests could not be read.',
+  pairNote: 'Shown only. Approve or refuse them in Hermes, with the code the person was given.',
+  limitsTitle: 'Plan limits',
+  usedPct: n => `${n}% used`,
+  resetsIn: d => `resets in ${d}`,
+  limitsUnread: names => `Not read: ${names}.`,
+  demoLabel: 'Hide names for demos',
+  demoNote: 'Hides names and titles the console knows, on these screens. Card text, documents, files, chat messages, your drafts and Hermes’ own screens stay visible, as does a name written another way (a nickname, an initial).',
+  demoFull: 'There are too many names to mask them all: check the screen before you show it.',
+  cardsLabel: 'Show created cards in chats',
+  cardsNote: 'Desktop chats only, for agents with the chat plugin on.',
+  cardsFailed: 'The switch could not be saved.',
+  fix: 'Fix it',
+  fixOf: n => `Fix: ${n}`,
+  fixAsk: how => `This went wrong: ${how}. Find out why and propose a fix. Do not change anything before I agree.`,
+  fixHead: 'Something went wrong:'
+})
+Object.assign(STRINGS.nl, {
+  switchOn: 'aan', switchOff: 'uit',
+  stepLine: (n, total, words) => `${n} van ${total}: ${words}`,
+  stepShort: (n, total) => `${n} van ${total}`,
+  onBackup: (name, model, primary) => `${name} antwoordt met een reservemodel, ${model}: ${primary} mislukte`,
+  whyLimit: 'gebruikslimiet', whyBilling: 'betaling', whyAuth: 'aanmelding', whyBusy: 'storing bij de aanbieder', whySlow: 'te traag',
+  backupTitle: 'Op een reservemodel',
+  cardMade: 'Kaart aangemaakt',
+  cardOpen: 'Kaart openen',
+  stop: 'Stoppen',
+  stopOf: n => `Run stoppen: ${n}`,
+  stopRunning: n => `Bezig: ${n}`,
+  stopAsk: 'Deze run stoppen? Het lopende werk eindigt en de kaart wordt geparkeerd, zodat ze niet vanzelf opnieuw start.',
+  stopYes: 'Ja, stoppen',
+  stopNo: 'Laten lopen',
+  stopDone: 'Gestopt en geparkeerd. Zet de kaart op Klaar om opnieuw te starten.',
+  stopLoose: 'Gestopt, maar de kaart kon niet worden geparkeerd: ze kan opnieuw starten. Kijk op de kaart.',
+  stopDenied: 'Alleen een beheerder kan een run stoppen.',
+  stopFailed: 'Stoppen lukte hier niet. Kijk op de kaart: misschien was de run al klaar.',
+  routineTitle: 'Laatste resultaat van een routine',
+  routineReading: 'Resultaat lezen',
+  routineUnread: 'Het resultaat kon niet worden gelezen.',
+  routineNoWords: 'Deze run liet geen tekst na.',
+  routineDiscuss: 'Bespreken',
+  routineQuote: n => `Over het laatste resultaat van de routine van ${n}:`,
+  memNotes: 'Zijn notities', memOwner: 'Wat de agent over je weet',
+  memFull: (name, file, pct) => `Het geheugen van ${name} is bijna vol. ${file}: ${pct}% gebruikt.`,
+  pairTitle: 'Vraagt toegang tot een bot',
+  pairUnnamed: 'Iemand zonder naam',
+  pairRow: (who, platform, agent, min) => `${who} op ${platform} vraagt ${agent} te gebruiken, ${min} min geleden`,
+  pairUnread: 'Niet alle koppelverzoeken konden worden gelezen.',
+  pairNote: 'Alleen om te zien. Keur ze goed of af in Hermes, met de code die de persoon kreeg.',
+  limitsTitle: 'Limieten van je abonnement',
+  usedPct: n => `${n}% gebruikt`,
+  resetsIn: d => `vernieuwt over ${d}`,
+  limitsUnread: names => `Niet gelezen: ${names}.`,
+  demoLabel: 'Namen verbergen voor een demo',
+  demoNote: 'Verbergt namen en titels die de console kent, op deze schermen. Niet: tekst van kaarten, documenten, bestanden, chatberichten, je concepten, de schermen van Hermes zelf en een anders geschreven naam (bijnaam, initiaal).',
+  demoFull: 'Er zijn te veel namen om ze allemaal te verbergen: controleer het scherm voor je het toont.',
+  cardsLabel: 'Aangemaakte kaarten in chats tonen',
+  cardsNote: 'Alleen desktopchats, voor agenten met de chatplugin aan.',
+  cardsFailed: 'De schakelaar kon niet worden opgeslagen.',
+  fix: 'Los op',
+  fixOf: n => `Oplossen: ${n}`,
+  fixAsk: how => `Dit ging mis: ${how}. Zoek uit waarom en stel een oplossing voor. Verander niets voordat ik akkoord ben.`,
+  fixHead: 'Er ging iets mis:'
+})
+Object.assign(STRINGS.fr, {
+  switchOn: 'activé', switchOff: 'désactivé',
+  stepLine: (n, total, words) => `${n} sur ${total}\u00a0: ${words}`,
+  stepShort: (n, total) => `${n} sur ${total}`,
+  onBackup: (name, model, primary) => `${name} répond avec un modèle de secours, ${model}\u00a0: ${primary} a échoué`,
+  whyLimit: 'limite d’usage', whyBilling: 'facturation', whyAuth: 'connexion', whyBusy: 'panne du fournisseur', whySlow: 'trop lent',
+  backupTitle: 'Sur un modèle de secours',
+  cardMade: 'Carte créée',
+  cardOpen: 'Ouvrir la carte',
+  stop: 'Arrêter',
+  stopOf: n => `Arrêter l’exécution\u00a0: ${n}`,
+  stopRunning: n => `En cours\u00a0: ${n}`,
+  stopAsk: 'Arrêter cette exécution\u00a0? Le travail en cours s’interrompt et la carte est mise en attente\u00a0: elle ne redémarre pas seule.',
+  stopYes: 'Oui, arrêter',
+  stopNo: 'Laisser tourner',
+  stopDone: 'Arrêtée et mise en attente. Placez la carte dans Prêt pour la relancer.',
+  stopLoose: 'Arrêtée, mais la carte n’a pas pu être mise en attente\u00a0: elle peut redémarrer. Regardez la carte.',
+  stopDenied: 'Seul un administrateur peut arrêter une exécution.',
+  stopFailed: 'L’arrêt n’a pas réussi d’ici. Regardez la carte\u00a0: l’exécution était peut-être déjà terminée.',
+  routineTitle: 'Dernier résultat d’une routine',
+  routineReading: 'Lecture du résultat',
+  routineUnread: 'Le résultat n’a pas pu être lu.',
+  routineNoWords: 'Cette exécution n’a laissé aucun texte.',
+  routineDiscuss: 'En discuter',
+  routineQuote: n => `À propos du dernier résultat de la routine de ${n}\u00a0:`,
+  memNotes: 'Ses notes', memOwner: 'Ce qu’il sait de vous',
+  memFull: (name, file, pct) => `La mémoire de ${name} est presque pleine. ${file}\u00a0: ${pct}\u00a0% utilisés.`,
+  pairTitle: 'Demande l’accès à un bot',
+  pairUnnamed: 'Une personne sans nom',
+  pairRow: (who, platform, agent, min) => `${who} sur ${platform} demande à utiliser ${agent}, il y a ${min} min`,
+  pairUnread: 'Certaines demandes n’ont pas pu être lues.',
+  pairNote: 'Affichage seul. Acceptez ou refusez-les dans Hermes, avec le code que la personne a reçu.',
+  limitsTitle: 'Limites de l’abonnement',
+  usedPct: n => `${n}\u00a0% utilisés`,
+  resetsIn: d => `réinitialisé dans ${d}`,
+  limitsUnread: names => `Non lu\u00a0: ${names}.`,
+  demoLabel: 'Masquer les noms pour une démonstration',
+  demoNote: 'Masque les noms et titres connus de la console, sur ces écrans. Ne masque pas le texte des cartes, les documents, les fichiers, les messages, vos brouillons, les écrans d’Hermes ni un nom écrit autrement (surnom, initiale).',
+  demoFull: 'Il y a trop de noms pour tous les masquer\u00a0: vérifiez l’écran avant de le montrer.',
+  cardsLabel: 'Afficher les cartes créées dans les discussions',
+  cardsNote: 'Discussions de l’application seulement, pour les agents avec le module de discussion.',
+  cardsFailed: 'Le réglage n’a pas pu être enregistré.',
+  fix: 'Réparer',
+  fixOf: n => `Réparer\u00a0: ${n}`,
+  fixAsk: how => `Ceci a échoué\u00a0: ${how}. Cherchez la cause et proposez une correction. Ne changez rien avant mon accord.`,
+  fixHead: 'Quelque chose a échoué\u00a0:'
+})
 // >>> staff-manage (M617): the console's "Manage your staff" for the agent on this page, and its skill switches, without leaving the app.
 // The same routes and the same words as the console (staff.js, skills.js, memory_edit.js). Each write goes through stDoor, once, after a confirm (the two soul
 // routes after their own press), and the page then says what Hermes holds, never what was asked. A soul is only staged: approving it is the passkey's, on its ticket.
@@ -9779,6 +10758,7 @@ function AgentPage() {
         num(paused.held_dispatches) ? agText(w('{n} Mission Control requests are held for this profile.', { n: num(paused.held_dispatches) }, '{n} Mission Control request is held for this profile.'), 'hd') : null,
         typeof host.navigate === 'function' ? btn(w('New mission for {name}', { name }), () => { NAV.newFor = profile; host.navigate(PROJECTS_PATH) }, 'nm', { ...button, alignSelf: 'flex-start' }) : null) : null,
       managing && entry ? h(StManage, { key: 'mng', t, w, profile, name, scope, onClose: () => { BACK.to = 'agent-manage'; setManaging(false) } }) : null,
+      h(AgentSignals, { key: 'signals', t, profile, name, cron }),
       h(AgStats, { key: 'stats', w, tasks, err: boardErr, asks: asksOf, askErr: needs.isError, drafts, runs }),
       wide ? h('div', { key: 'cols', style: { display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)', gap: '1rem', alignItems: 'start' } }, h('div', { style: flex('1rem') }, mainCol), h('div', { style: flex('1rem') }, side)) : h('div', { key: 'cols', style: flex('0.75rem') }, ...mainCol, ...side),
       consoleUrl ? h('p', { key: 'full', style: { margin: 0 } }, agOpenConsole(consoleUrl, t)) : h('p', { key: 'full', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, t.officeNoAddr))
@@ -9951,8 +10931,8 @@ Object.assign(X.fr, {
 })
 // <<< agent-page
 
-// M628: our team mates in Hermes' own chats: the header says who the chat is with (face, name, role), and an empty chat says who they are, with a few questions to start
-// from. Only for a team mate with a look in Mission Control, only for the chat in focus, and never for a Bot chat (Hermes' own). Both areas are optional.
+// M628: our team mates in Hermes' own chats: the header says who the chat is with (face, name, role). Only for a team mate with a look in Mission Control, only for the
+// chat in focus, and never for a Bot chat (Hermes' own). The area is optional. (M633: the empty chat's suggested questions are gone; Hermes draws its own intro there.)
 // M629: a "Team" panel beside the chat (who is working, who waits on you, open cards), opened only when asked, closed by its own cross.
 const CHAT = { subs: new Set() }
 const chatTell = () => CHAT.subs.forEach(f => f())
@@ -9985,7 +10965,7 @@ const chatIdentity = {
   resolve: ({ sessionId, title }) => {
     const p = chatMate(sessionId, title)
 
-    return p ? { title: [mateWords(p), text(title).trim()].filter(Boolean).join(' — '), badge: mateFace(p, '1.4rem'), profile: p.id } : null
+    return p ? { title: demoMask([mateWords(p), headerStep(sessionId), text(title).trim()].filter(Boolean).join(' — ')), badge: mateFace(p, '1.4rem'), profile: p.id } : null
   },
   subscribe: onChange => {
     const s = host.state || {}
@@ -10000,45 +10980,9 @@ const chatIdentity = {
   }
 }
 
-const CHAT_ASKS = ['askNow', 'askNeed', 'askDone']
-
-// An empty chat: who this is, and questions that fill the composer's draft. Nothing is ever sent, and a draft already there is left alone.
-function ChatEmpty({ sessionId }) {
-  const t = useLang()
-  const [, redraw] = useState(0)
-
-  useEffect(() => chatIdentity.subscribe(() => redraw(n => n + 1)), [])
-
-  const s = host.state || {}
-
-  if (!sessionId || sessionId !== atomGet(s.focusedSessionId)) return null
-
-  const p = chatMate(atomGet(s.focusedStoredSessionId), '')
-
-  if (!p) return null
-
-  const c = isObj(host.composer) && typeof host.composer.setDraft === 'function' && typeof host.composer.getDraft === 'function' ? host.composer : null
-  const fill = words => async () => {
-    try {
-      const had = await c.getDraft(sessionId)
-
-      if (!had || !String(had).trim()) await c.setDraft(sessionId, words)
-    } catch (err) {
-      // A composer that does not answer: the question can still be typed.
-    }
-  }
-
-  return h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem', padding: '2rem 1rem', textAlign: 'center' } },
-    mateFace(p, '3.5rem'),
-    h('h2', { dir: 'auto', style: { margin: 0, fontSize: '1.3rem', fontWeight: 700 } }, p.name),
-    p.role ? h('p', { dir: 'auto', style: { ...muted, margin: 0 } }, p.role) : null,
-    c ? h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0.5rem' } }, CHAT_ASKS.map(k => h('button', { key: k, type: 'button', style: { ...line, cursor: 'pointer', padding: '0.4rem 0.8rem', font: 'inherit', fontSize: '0.85rem', color: 'inherit', background: 'transparent' }, ...ring, onClick: fill(t[k]) }, t[k]))) : null)
-}
-
 function startChat(ctx) {
   if (SDK.CHAT_HEADER_IDENTITY_AREA) ctx.register({ id: 'chat-identity', area: SDK.CHAT_HEADER_IDENTITY_AREA, data: chatIdentity })
-  if (SDK.CHAT_EMPTY_AREA) ctx.register({ id: 'chat-empty', area: SDK.CHAT_EMPTY_AREA, data: { render: ({ sessionId }) => h(ChatEmpty, { sessionId }) } })
-  if ((SDK.CHAT_HEADER_IDENTITY_AREA || SDK.CHAT_EMPTY_AREA) && !SDK.PALETTE_AREA) {
+  if (SDK.CHAT_HEADER_IDENTITY_AREA && !SDK.PALETTE_AREA) {
     paletteNames()
     if (typeof ctx.setInterval === 'function') ctx.setInterval(paletteNames, PALETTE_EVERY)
   }
@@ -10063,6 +11007,14 @@ function TeamPanel() {
   const tickets = useTickets()
   const tk = tickets.data
   const rows = ok(tk) ? tk.rows : []
+  useDemo()
+  const signals = useSignals()
+  const workers = useWorkers()
+  const [stops, setStops] = useState([])
+  const redo = said => {
+    if (said) setStops(old => [...old, said].slice(-3))
+    if (queryClient) queryClient.refetchQueries({ queryKey: [ID, 'workers'], type: 'active' })
+  }
   const people = work.data && work.data.people ? work.data.people : null
   const order = { waiting: 0, working: 1, none: 2, stopped: 3, unknown: 4 }
   const mine = id => rows.filter(r => r.who === id)
@@ -10073,6 +11025,7 @@ function TeamPanel() {
     h('h2', { style: { margin: 0, fontSize: '1rem', fontWeight: 700 } }, t.palTeam),
     work.isError ? note(t.teamFailed) : !people ? note(t.teamReading) : null,
     tickets.isError || (ok(tk) && tk.partial) ? note(t.stale) : null,
+    ...stops.map(note),
     h('ul', { style: flex('0.5rem', { margin: 0, padding: 0, listStyle: 'none' }) }, list.map(p => {
       const waiting = mine(p.id)
       const open = openAgent(p.id)
@@ -10084,7 +11037,8 @@ function TeamPanel() {
           h('span', { style: { ...muted, fontSize: '0.8rem' } }, [t[TEAM_STATE[p.state]], p.open === null ? '' : t.teamCards(p.open)].filter(Boolean).join(' · ')),
           waiting.slice(0, 2).map(r => h('button', { key: r.key, type: 'button', dir: 'auto', title: r.title, style: { ...linkBtn, padding: '0.15rem 0', whiteSpace: 'normal', maxWidth: '100%', textAlign: 'start', fontSize: '0.82rem', color: PRIMARY }, ...ring, onClick: () => openTicket(r.key) },
             h('span', { style: { ...wrap, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, t.teamAsks(r.title || t.untitled)))),
-          waiting.length > 2 ? h('button', { type: 'button', style: { ...linkBtn, padding: 0, alignSelf: 'flex-start', fontSize: '0.78rem', color: PRIMARY }, ...ring, onClick: () => { if (!answering()) host.navigate(PATH) } }, t.teamMore(waiting.length - 2)) : null))
+          waiting.length > 2 ? h('button', { type: 'button', style: { ...linkBtn, padding: 0, alignSelf: 'flex-start', fontSize: '0.78rem', color: PRIMARY }, ...ring, onClick: () => { if (!answering()) host.navigate(PATH) } }, t.teamMore(waiting.length - 2)) : null,
+          mateSignals(t, signals, workers, p, redo)))
     })))
 }
 
@@ -10496,6 +11450,8 @@ const noteSay = (t, title, body, open) => {
     open()
   }
 
+  ;[title, body] = [demoMask(title), demoMask(body)]
+
   if (away()) CTX.os.notify({ title, body, onActivate: go })
   else host.notify({ kind: 'info', id: `${ID}-waiting`, title, message: body, durationMs: 10000, action: { label: t.view, onClick: go } })
 }
@@ -10522,6 +11478,55 @@ async function announce(fresh, where) {
     const who = names.length > 3 ? t.noteWho(names.slice(0, 3).join(', '), names.length - 3) : t.noteNames(names)
 
     noteSay(t, t.noteMany(tickets.length), who, () => host.navigate(PATH))
+  }
+}
+
+// M631: an agent stopped inside a chat is said once, the same way, with its own memory and its own short timer: Hermes gives up on a question after 90 seconds, so
+// this reads the chat waits alone every CHAT_TICK and says one that has waited CHAT_NOTE_AFTER seconds, also one already open at the first look. It opens the chat and nothing else.
+const CHAT_TICK = 15000
+const CHAT_NOTE_AFTER = 15
+
+async function chatNoteTick() {
+  if (!canNotify() || NOTE.chatBusy || noteOff()) return
+
+  NOTE.chatBusy = true
+
+  try {
+    const where = connectionKey()
+    const got = await chatWaitsRead()
+
+    if (where !== connectionKey() || got.available === false) return
+
+    const key = `chatnotify.${where}`
+    const had = CTX.storage.get(key, null)
+    const turnedOn = Number(CTX.storage.get('notify.onAt', 0)) || 0
+    const known = isObj(had) && Array.isArray(had.seen) && Number(had.ts) >= turnedOn
+    const server = Number(got.generated_at) || Date.now() / 1000
+    const rows = got.waits.filter(isObj).map(x => ({ x, id: `${text(x.profile)}|${text(x.session_id)}|${x.since}` }))
+    const seen = known ? had.seen : []
+    const due = rows.filter(r => server - Number(r.x.since) >= CHAT_NOTE_AFTER && !seen.includes(r.id))
+
+    // Not showable now: left unrecorded, so it is said at a later look.
+    if (due.length && !canShow()) return
+
+    // Only what is open now is kept: a wait that ended is forgotten, and a young one stays unsaid until its minute is up.
+    CTX.storage.set(key, { ts: Date.now(), seen: rows.filter(r => seen.includes(r.id) || due.includes(r)).map(r => r.id) })
+
+    if (!due.length) return
+
+    const t = STRINGS[NOTE.lang || browserLang()]
+    const name = x => officeLabel('', '', text(x.profile) || '?')
+    const open = due.length === 1 ? openChatOf(due[0].x) : null
+    const agents = new Set(due.map(r => text(r.x.profile))).size
+    const body = due.length === 1
+      ? t[CHAT_WAIT_WORD[due[0].x.kind] || 'waitQuestion'](name(due[0].x)) + (due[0].x.app === false ? `. ${t.answerIn(whereWord(t, due[0].x.platform))}` : '')
+      : agents === 1 ? t.waitChatsOne(name(due[0].x), due.length) : t.waitMany(agents)
+
+    noteSay(t, t.waitTitle, body, open || (() => host.navigate(HOME_PATH)))
+  } catch (err) {
+    // An older console has no such route; Home says what it cannot read.
+  } finally {
+    NOTE.chatBusy = false
   }
 }
 
@@ -10602,10 +11607,28 @@ function startNotify(ctx) {
   if (!canNotify() || typeof ctx.setInterval !== 'function') return
 
   ctx.setInterval(notifyTick, NOTIFY_EVERY)
-  if (typeof ctx.setTimeout === 'function') ctx.setTimeout(notifyTick, NOTIFY_FIRST)
+  ctx.setInterval(chatNoteTick, CHAT_TICK)
+  if (typeof ctx.setTimeout === 'function') {
+    ctx.setTimeout(notifyTick, NOTIFY_FIRST)
+    ctx.setTimeout(chatNoteTick, NOTIFY_FIRST)
+  }
 }
 
 // The off switch, at the foot of Home (and a palette row).
+// M634, M635: the card a reply names, and the chat header's own look at the current step.
+function startSignals(ctx) {
+  if (SDK.TRANSCRIPT_DIRECTIVE_AREA) {
+    ctx.register({ id: 'mc-card', area: SDK.TRANSCRIPT_DIRECTIVE_AREA, data: chatCardDirective })
+    // This app can draw the card line, so the hooks may write it: said once, and never over a choice already made.
+    signalsRead().then(a => (a.cards && a.cards.set === false ? setCards(true, true) : null)).catch(() => undefined)
+  }
+
+  if (SDK.CHAT_HEADER_IDENTITY_AREA && typeof ctx.setInterval === 'function') {
+    ctx.setInterval(signalsTick, 30000)
+    signalsTick()
+  }
+}
+
 function NoteSwitch({ t }) {
   const [, redraw] = useState(0)
 
@@ -10652,7 +11675,9 @@ function paletteRows() {
   for (const p of PAL.projects) rows.push({ id: `project-${p.ref}`, label: t.palProject(p.name), keywords: ['project', p.ref], run: () => { const go = openProject(p.ref); if (go && !answering()) go() } })
   PAL.items.forEach((x, i) => rows.push({ id: `waiting-${i}`, label: t.palItem(x.title || t.untitled), keywords: ['waiting', x.who], detail: () => x.who, run: () => { if (answering()) return; freshTickets(); openTicket(x.id) } }))
 
-  return rows
+  if (!DEMO.on) return rows
+
+  return rows.map(r => ({ ...r, label: demoMask(r.label), keywords: r.keywords.filter(k => demoMask(k) === k), detail: r.detail && (() => demoMask(r.detail())) }))
 }
 
 function paletteDraw() {
@@ -10719,7 +11744,7 @@ async function paletteNames() {
 
   paletteDraw()
   chatTell()
-  if (SDK.CHAT_HEADER_IDENTITY_AREA || SDK.CHAT_EMPTY_AREA) faces().then(chatTell, () => null)
+  if (SDK.CHAT_HEADER_IDENTITY_AREA) faces().then(chatTell, () => null)
 }
 
 function startPalette(ctx) {
@@ -10750,6 +11775,8 @@ export default {
   name: `Mission Control${SUFFIX}`,
   register(ctx) {
     CTX = ctx
+    // M638: the demo switch is this app's own and holds from the first draw.
+    DEMO.on = demoSaved(ctx)
     ctx.onDispose(() => {
       if (CTX === ctx) CTX = null
 
@@ -10905,6 +11932,7 @@ export default {
     attempt(() => startNotify(ctx))
     attempt(() => startPalette(ctx))
     attempt(() => startChat(ctx))
+    attempt(() => startSignals(ctx))
     attempt(() => get('/settings/language').then(
       a => {
         const lang = langOf(a && a.language)

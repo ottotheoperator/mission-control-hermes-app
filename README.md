@@ -21,9 +21,28 @@ Approvals, access requests, actions and proposals are not done here, and neither
 
 "Discuss with" puts a draft in a new chat in the app. It is not sent until you send it.
 
+## What Home tells you about trouble
+
+Home names the routines that are failing (an error, a result that was not delivered, or blocked on their settings) and the agent runs that failed, were cut short or stopped on a usage limit today. Stuck missions are with what needs you, at the top. When something could not be read it says so instead of saying all is well. The squad page has a short **Team health check**: routines that never ran or run very often, and agents not used for a long time.
+
+When an agent is stopped inside a chat on your permission, a question or a password, Home says so and offers **Open chat**. It never answers or approves. This needs the `chat-waits` hooks on the host: the console plugin carries them for the agent it is installed in; every other agent needs the small `chat-waits` plugin from the console's `hermes_plugins` folder enabled, followed by a gateway restart. No words of a question or command are stored. A question asked in a terminal or a messaging app is listed with where to answer it, without an Open chat button. Hermes itself also notifies for chats the app is connected to, so one wait can be announced twice; the page cannot tell.
+
+## Watching the agents at work
+
+- A card an agent creates appears in that desktop chat, drawn only as far as the console confirms it. You can switch this off at the foot of Home. The app page switches this on the first time it can draw cards; until then nothing is added. Telegram, e-mail, the Hermes phone app and other channels get no extra text, and another plugin that rewrites the same reply wins over the card.
+- The chat header and the **Team** panel show the step a working agent is on ("2 of 4"), from the agent's own to-do list.
+- When a model fails and a backup answers, Home, the agent page and the Team panel say so. A backup chosen because no login existed at all cannot be detected.
+- The agent page shows the newest result of its routines with **Discuss**, and warns when its memory is nearly full (a percentage, never the text).
+- Home shows your Claude and Codex plan limits, read without renewing or changing a login (an expired login reads as "not read"), and for administrators who is asking for bot access (never a code; you approve in Hermes).
+- **Stop** in the Team panel ends a running card after asking and parks it, so it does not start again by itself; if it cannot be parked, the page says so. It does not stop a chat.
+- **Fix it** on a failure opens a draft chat with that agent. Nothing is sent until you send it.
+- **Hide names for demos** masks the names and titles the console knows on these screens. Card text, documents, files, chat messages, drafts and Hermes' own screens stay visible, as does a name written another way (a nickname, an initial), and past 4000 names the switch says not all are hidden.
+
+The first three need the `chat-waits` plugin enabled for an agent, like the waiting questions above.
+
 ## In the background
 
-With notifications on (the switch is at the foot of Home), the page reads the waiting list about every 90 seconds while the Hermes app is running, and shows a notification for a new item. It only reads. It cannot tell whether Hermes' own plugin notifications setting is off, so leave that on. The page also adds entries to the command palette and a **Team** panel that opens only when you ask for it.
+With notifications on (the switch is at the foot of Home), the page reads the waiting list about every 90 seconds while the Hermes app is running, and shows a notification for a new item (an agent waiting inside a chat is checked every 15 seconds and said once after 15 seconds). It only reads. It cannot tell whether Hermes' own plugin notifications setting is off, so leave that on. The page also adds entries to the command palette and a **Team** panel that opens only when you ask for it.
 
 ## Install
 
