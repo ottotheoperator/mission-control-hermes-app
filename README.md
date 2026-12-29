@@ -27,6 +27,10 @@ Home names the routines that are failing (an error, a result that was not delive
 
 When an agent is stopped inside a chat on your permission, a question or a password, Home says so and offers **Open chat**. It never answers or approves. This needs the `chat-waits` hooks on the host: the console plugin carries them for the agent it is installed in; every other agent needs the small `chat-waits` plugin from the console's `hermes_plugins` folder enabled, followed by a gateway restart. No words of a question or command are stored. A question asked in a terminal or a messaging app is listed with where to answer it, without an Open chat button. Hermes itself also notifies for chats the app is connected to, so one wait can be announced twice; the page cannot tell.
 
+## What got done without you
+
+Beside what needs you, Home counts what was **handled for you today** (since local midnight): cards an agent finished itself, with nothing that day you had to answer or approve, and routines whose run succeeded and was delivered today, one per routine however often it ran. Script-only routines are not counted, not even when the script delivers something useful: most are watchdogs that speak only on a problem, and the page cannot tell them apart. Press the count for the list with who, when and a link. What you did yourself is not counted: a card you closed, a routine you started with Run now. A card that was blocked or that a person commented on that day is left out, so the count is on the low side. If something could not be read the page says so and shows "at least" or no number, never a zero. Only the owner sees it.
+
 ## Watching the agents at work
 
 - A card an agent creates appears in that desktop chat, drawn only as far as the console confirms it. You can switch this off at the foot of Home. The app page switches this on the first time it can draw cards; until then nothing is added. Telegram, e-mail, the Hermes phone app and other channels get no extra text, and another plugin that rewrites the same reply wins over the card.

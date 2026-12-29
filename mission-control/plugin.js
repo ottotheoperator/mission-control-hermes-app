@@ -1,4 +1,4 @@
-// page-version: 1.24.0 (raise with every change, or the app offers no update)
+// page-version: 1.25.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with narrow exceptions. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -26,7 +26,7 @@ import { createElement as reactH, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.24.0' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.25.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -8386,7 +8386,7 @@ const onlyTop = (list, of) => {
 }
 
 // The sentence. "Nothing needs you" only when the tickets were read whole and no chat waits (or that could not be read); a partial or old read says "at least".
-function Headline({ tk, sure, err, working, chats, t }) {
+function Headline({ tk, sure, err, working, chats, handled, t }) {
   const n = tk ? tk.total : 0
   const part = workingLine(t, working)
   let need = ''
@@ -8400,6 +8400,7 @@ function Headline({ tk, sure, err, working, chats, t }) {
   return part || need || inChat
     ? h('p', { role: 'status', dir: 'auto', style: { ...wrap, margin: 0, fontSize: '1.15rem', fontWeight: 500 } }, part, part && need ? ' ' : '', need ? h('strong', { style: { color: n ? ORANGE : 'inherit' } }, need) : null,
         inChat ? h('strong', { style: { color: inChat ? ORANGE : 'inherit' } }, part || need ? ' ' : '', inChat) : null,
+        handled && handled.whole && handled.n ? h('span', null, ' ', t.handledShort(handled.n)) : null,
         off ? h('span', { style: { ...muted, fontSize: '0.9rem', marginInlineStart: '0.5rem' } }, off) : null)
     : null
 }
@@ -8704,6 +8705,95 @@ Object.assign(STRINGS.fr, {
   waitUnread: 'Impossible de savoir si un agent attend dans une discussion.',
   waitLooking: 'Recherche d’un agent en attente dans une discussion.'
 })
+// M647: what got done today without you (GET /handled/today); the count opens the list. An unread source is said and no zero is drawn over it.
+const useHandled = () => useQuery({ queryKey: [ID, 'handled', useScope()], queryFn: () => get('/handled/today'), staleTime: 120000, refetchInterval: 120000, refetchOnWindowFocus: false, retry: 0 })
+
+function handledState(q) {
+  const d = q.data
+  const c = isObj(d) && isObj(d.cards) ? d.cards : null
+  const r = isObj(d) && isObj(d.routines) ? d.routines : null
+
+  if (!c || !r) return null
+
+  return { c, r, n: Number(d.total) || 0, whole: c.available === true && c.complete === true && r.available === true && r.complete === true }
+}
+
+function Handled({ q, t, base, names }) {
+  if (q.isError && (statusOf(q.error) === 403 || statusOf(q.error) === 404)) return null
+
+  const s = handledState(q)
+
+  if (!s) return q.isError || q.data ? block('handled', t.handledTitle, [t.handledNoCards, t.handledNoRuns].map(g => h('p', { key: g, role: 'status', style: warn }, g))) : null
+
+  const open = UI.open.has('handled')
+  const who = id => (text(id) ? officeLabel('', (names && names.get(id)) || '', text(id)) : '')
+  const jobs = base && screenLink(base, ROUTINES_HASH)
+  const rows = [
+    ...sigList(s.c, 'rows').map(x => ({ key: `c${x.board}/${x.task_id}`, what: safeLine(x.title, MAX_TITLE) || t.untitled, kind: t.handledCard, who: who(x.agent), at: Number(x.at) || 0, n: 1, go: openCard(text(x.board), text(x.task_id)), label: t.cardOpen })),
+    ...sigList(s.r, 'rows').map(x => ({ key: `r${x.agent}/${x.job_id}`, what: safeLine(x.name, 80), kind: t.handledRoutine, who: who(x.agent), at: Number(x.at) || 0, n: Number(x.count) || 1, go: jobs ? goTo(jobs) : null, label: t.handledRoutines }))
+  ].sort((a, b) => b.at - a.at)
+  const beyond = s.n - rows.length
+  const gaps = [
+    s.c.available === true && s.c.complete === true ? '' : t.handledNoCards,
+    s.r.available === true && s.r.complete === true ? '' : t.handledNoRuns,
+    q.isError ? t.stale : ''
+  ].filter(Boolean)
+
+  return block('handled', t.handledTitle, [
+    s.n > 0
+      ? h('button', { key: 'b', type: 'button', 'aria-expanded': open ? 'true' : 'false', style: { ...button, alignSelf: 'flex-start', fontWeight: 700, minHeight: tapMin('2.1rem') }, ...ring, onClick: () => flip('handled') }, s.whole ? t.handledCount(s.n) : t.handledAtLeast(s.n))
+      : s.whole ? h('p', { key: 'n', style: quiet2 }, t.handledNone) : null,
+    open && rows.length
+      ? h('ul', { key: 'r', style: listBox }, rows.map((x, i) => h('li', { key: x.key, style: { listStyle: 'none', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.25rem 1rem', padding: '0.7rem 1rem', borderBottom: i < rows.length - 1 ? STROKE : 0 } },
+        h('div', { style: flex('0.1rem', { flex: '1 1 14rem' }) },
+          h('span', { dir: 'auto', style: { ...wrap, fontSize: '0.9rem', fontWeight: 600 } }, x.what),
+          h('span', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.76rem' } }, [x.kind, x.who, x.n > 1 ? t.handledTimes(x.n) : '', x.at ? ago(t, x.at) : ''].filter(Boolean).join(' · '))),
+        x.go ? h('button', { type: 'button', 'aria-label': `${x.label}: ${x.what}`, style: { ...button, minHeight: tapMin('2rem') }, ...ring, onClick: x.go }, x.label) : null)))
+      : null,
+    open && beyond > 0 ? h('p', { key: 'm', style: quiet2 }, t.moreT(beyond)) : null,
+    ...gaps.map((g, i) => h('p', { key: `g${i}`, role: 'status', style: warn }, g))
+  ])
+}
+
+Object.assign(STRINGS.en, {
+  handledTitle: 'Handled for you',
+  handledCount: n => `Handled for you today: ${n}`,
+  handledAtLeast: n => `At least ${n} handled for you today`,
+  handledShort: n => `${n} handled for you today.`,
+  handledNone: 'Nothing yet today.',
+  handledCard: 'Card',
+  handledRoutine: 'Routine',
+  handledRoutines: 'Open routines',
+  handledTimes: n => `${n} times`,
+  handledNoCards: 'Not every finished card could be read.',
+  handledNoRuns: 'Not every routine run could be read.'
+})
+Object.assign(STRINGS.nl, {
+  handledTitle: 'Voor je afgehandeld',
+  handledCount: n => `Vandaag voor je afgehandeld: ${n}`,
+  handledAtLeast: n => `Vandaag minstens ${n} voor je afgehandeld`,
+  handledShort: n => `${n} vandaag voor je afgehandeld.`,
+  handledNone: 'Vandaag nog niets.',
+  handledCard: 'Kaart',
+  handledRoutine: 'Routine',
+  handledRoutines: 'Routines openen',
+  handledTimes: n => `${n} keer`,
+  handledNoCards: 'Niet elke afgeronde kaart kon worden gelezen.',
+  handledNoRuns: 'Niet elke run van een routine kon worden gelezen.'
+})
+Object.assign(STRINGS.fr, {
+  handledTitle: 'Traité pour vous',
+  handledCount: n => `Traité pour vous aujourd’hui\u00a0: ${n}`,
+  handledAtLeast: n => `Au moins ${n} traités pour vous aujourd’hui`,
+  handledShort: n => `${n} traités pour vous aujourd’hui.`,
+  handledNone: 'Rien pour l’instant aujourd’hui.',
+  handledCard: 'Carte',
+  handledRoutine: 'Routine',
+  handledRoutines: 'Ouvrir les routines',
+  handledTimes: n => `${n} fois`,
+  handledNoCards: 'Certaines cartes terminées n’ont pas pu être lues.',
+  handledNoRuns: 'Certaines exécutions de routines n’ont pas pu être lues.'
+})
 // Home: the console's Home without its composer, a block each; a block that fails says one quiet line and the others still show.
 // The brief shows three entries a section and cuts each at 160 characters until the section is opened.
 const LABELS_SHOW = 6
@@ -8922,6 +9012,7 @@ function HomePage() {
   const feed = useFeed()
   const work = useWorking()
   const chats = chatState(useChatWaits())
+  const handled = useHandled()
   const tk = tickets.data
   const hm = home.data
   const okT = ok(tk)
@@ -8955,6 +9046,9 @@ function HomePage() {
   const names = (okT && tk.names) || null
   const people = work.data && work.data.people ? new Map(work.data.people.map(x => [x.id, x.name])) : names
 
+  // M647: next to what needs you, what got done without you.
+  body.push(h(Handled, { key: 'hd', q: handled, t, base, names: people }))
+
   // M631 then M630: who is stopped in a chat, then what failed, above the day's blocks.
   body.push(h(ChatWaits, { key: 'cw', t, names: people }), h(WentWrong, { key: 'ww', t, w, base, names: people }), h(HomeSignals, { key: 'sig', t, names: people }))
   body.push(h(Schedule, { key: 'sc', q: day, w, t, base }), h(ConsoleStatus, { key: 'cs', q: home, w }), h(Activity, { key: 'ac', q: feed, w, t, base }), h(Brief, { key: 'br', q: home, w, t, base, rows: okT ? tk.rows : [] }))
@@ -8963,7 +9057,7 @@ function HomePage() {
   return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '2.25rem 1.5rem' }) },
     h('div', { style: flex('1.25rem', { width: '100%', maxWidth: '84rem', marginInline: 'auto' }) },
       h('h1', { style: { fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-0.025em', margin: '0 0 0.25rem' } }, w(hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (name ? ', ' : ''), name ? h('span', { dir: 'auto', style: { textTransform: 'capitalize' } }, name) : null, '.'),
-      h(Headline, { tk: okT ? tk : null, sure, err, working: work.data && !work.isError ? work.data.names : null, chats, t }),
+      h(Headline, { tk: okT ? tk : null, sure, err, working: work.data && !work.isError ? work.data.names : null, chats, handled: handled.isError ? null : handledState(handled), t }),
       // A second door to the team panel, at the top (M629).
       hasTeamPanel() ? h('button', { key: 'teamTop', type: 'button', style: { ...button, alignSelf: 'flex-start', minHeight: tapMin('2rem') }, ...ring, onClick: openTeam }, t.palTeam) : null,
       ...body))
