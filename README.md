@@ -33,7 +33,7 @@ Beside what needs you, Home counts what was **handled for you today** (since loc
 
 ## Watching the agents at work
 
-- A card an agent creates appears in that desktop chat, drawn only as far as the console confirms it. You can switch this off at the foot of Home. The app page switches this on the first time it can draw cards; until then nothing is added. Telegram, e-mail, the Hermes phone app and other channels get no extra text, and another plugin that rewrites the same reply wins over the card.
+- A card an agent creates appears in that desktop chat, drawn only as far as the console confirms it. You can switch this off at the foot of Home. The app page switches this on the first time it can draw cards; until then nothing is added. In a phone app (and one that does not say what it is) a plain link to the card is added instead, to the console address configured on your host; with no address configured nothing is added. Telegram, e-mail and other channels get no extra text, and another plugin that rewrites the same reply wins over the card.
 - The chat header and the **Team** panel show the step a working agent is on ("2 of 4"), from the agent's own to-do list.
 - When a model fails and a backup answers, Home, the agent page and the Team panel say so. A backup chosen because no login existed at all cannot be detected.
 - The agent page shows the newest result of its routines with **Discuss**, and warns when its memory is nearly full (a percentage, never the text).
@@ -43,6 +43,16 @@ Beside what needs you, Home counts what was **handled for you today** (since loc
 - **Hide names for demos** masks the names and titles the console knows on these screens. Card text, documents, files, chat messages, drafts and Hermes' own screens stay visible, as does a name written another way (a nickname, an initial), and past 4000 names the switch says not all are hidden.
 
 The first three need the `chat-waits` plugin enabled for an agent, like the waiting questions above.
+
+## On the phone
+
+These run on the Hermes host and need the console plugin there (and, for other agents, the `chat-waits` plugin), then a gateway restart.
+
+- **`/mc`** in your own chat lists what needs you and what was handled for you today. It reads only, answers nothing and approves nothing, and gives nothing to a messaging channel or a group.
+- **Status card**: ask the agent for your status card and it draws a read-only one under its reply. It is a file in the chat's working folder (`mc-status-cards`) holding card titles. Old ones are removed when a next card is made (the newest 20 of a folder are kept, none older than a week); if no card is asked again, the files stay.
+- **Push "N things need you"**: off until you switch it on, on the host: `python scripts/setup_phone.py --apply` (needs the Hermes mobile connector plugin; `--quiet 22-8` sets the quiet hours, `--remove --apply` switches it off). It sends a count and nothing else, at most every 15 minutes when something new waits, and once a day while something still does.
+
+/mc, the push and the card show the console's last reading, at most a few minutes old, and say so when it is older.
 
 ## In the background
 

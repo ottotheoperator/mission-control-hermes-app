@@ -1,4 +1,4 @@
-// page-version: 1.25.0 (raise with every change, or the app offers no update)
+// page-version: 1.26.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with narrow exceptions. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -26,7 +26,7 @@ import { createElement as reactH, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.25.0' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.26.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -1473,6 +1473,10 @@ const X = {
     'The needs-you lane could not be read: {error}': 'De rij met vragen die op jou wachten kon niet worden gelezen: {error}',
     'Reading the file': 'Het bestand wordt gelezen',
     'The file could not be read: {error}': 'Het bestand kon niet worden gelezen: {error}',
+    'Close the picture': 'Sluit de afbeelding',
+    'Show the picture at full width': 'Toon de afbeelding over de volle breedte',
+    'Show the picture smaller': 'Toon de afbeelding kleiner',
+    'This picture is too large to show here. Open it in Mission Control.': 'Deze afbeelding is te groot om hier te tonen. Open haar in Mission Control.',
     'The value it is waiting for': 'De waarde waarop het wacht',
     'Console status': 'Status van de console',
     'Pending approvals': 'Openstaande goedkeuringen',
@@ -2297,6 +2301,10 @@ const X = {
     'The needs-you lane could not be read: {error}': 'La file des demandes qui vous attendent n’a pas pu être lue : {error}',
     'Reading the file': 'Lecture du fichier',
     'The file could not be read: {error}': 'Le fichier n’a pas pu être lu : {error}',
+    'Close the picture': 'Fermer l’image',
+    'Show the picture at full width': 'Afficher l’image sur toute la largeur',
+    'Show the picture smaller': 'Afficher l’image en plus petit',
+    'This picture is too large to show here. Open it in Mission Control.': 'Cette image est trop grande pour être affichée ici. Ouvrez-la dans Mission Control.',
     'The value it is waiting for': 'La valeur qu’elle attend',
     'Console status': 'État de la console',
     'Pending approvals': 'Approbations en attente',
@@ -3752,6 +3760,34 @@ const reviewing = (askId, ticketId, agent, title, code) => {
   ANS.focus = 'review'
   tell()
 }
+// The option that is chosen: the one under review, on hold, on its way or sent, or the one a value is being typed for. Own words choose none; neither does a
+// review that was left or a send that failed. `asks`: the option takes a value after its code, so the answer only starts with it.
+const chosen = (askId, code, asks) => {
+  const f = mine(askId) ? ANS.flow : null
+  const starts = said => Boolean(asks) && said.startsWith(`${code}:`)
+
+  if (!f) return starts(draftOf(askId))
+  if (f.stage === 'result' && f.kind !== 'ok' && f.kind !== 'unsure') return false
+
+  return f.pick ? f.text === code : starts(f.text)
+}
+// An option that asks for a value starts the box with its code; from a review of another option, the review is left first.
+const seeding = (askId, code) => {
+  if (mine(askId)) editing()
+
+  // Words already typed stay, behind the code; another option's code is replaced.
+  typed(askId, `${code}: ${draftOf(askId).replace(/^\s*[A-Z][0-9]{1,2}\s*$|^[A-Z][0-9]{1,2}:\s*/, '')}`)
+  ANS.focus = 'box'
+  tell()
+}
+// The review appears under the options: it takes the focus and is brought into view, whole.
+const reviewShown = el => {
+  const take = Boolean(el) && ANS.focus === 'review'
+
+  grab('review')(el)
+
+  if (take && el.parentElement && el.parentElement.scrollIntoView) el.parentElement.scrollIntoView({ block: 'nearest' })
+}
 const editing = () => {
   if (ANS.flow && (ANS.flow.stage === 'review' || ANS.flow.stage === 'result')) {
     ANS.flow = null
@@ -3932,7 +3968,7 @@ function Stage({ askId, agent, title, go, t }) {
 
   if (stage !== 'result') {
     return h('div', { style: flex('0.5rem') },
-      h('h4', { tabIndex: -1, ref: grab('review'), style: { ...bold, fontSize: '0.9375rem' } }, t.ansReview),
+      h('h4', { tabIndex: -1, ref: reviewShown, style: { ...bold, fontSize: '0.9375rem' } }, t.ansReview),
       h('div', { style: note }, `${t.ansTo}: `, h('span', { dir: 'auto', style: wrap }, agent)),
       h('div', { style: note }, `${t.ansAbout}: `, h('span', { dir: 'auto', style: wrap }, title || t.untitled)),
       h('div', { style: { ...note, fontWeight: 600 } }, t.ansLabel),
@@ -4205,7 +4241,7 @@ const spans = (line, k) => {
   for (const m of line.matchAll(OUT)) {
     const p = m[0].replace(/[.,;:!?]+$/, '')
 
-    out.push(...spans1(line.slice(from, m.index), `${k}a${out.length}`), h(PathLink, { key: `${k}p${out.length}`, p }))
+    out.push(...spans1(line.slice(from, m.index), `${k}a${out.length}`), h(PathLink, { key: `${k}p${out.length}`, p, place: `${k}p${out.length}` }))
     from = m.index + p.length
   }
 
@@ -4373,14 +4409,14 @@ const filesOf = (srcs, task, w) => {
   return [...found.values()]
 }
 const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1)
-function Files({ list, w }) {
+function Files({ list, w, place }) {
   useHomeDir()
 
   return list.length
     ? h('div', { style: flex('0.35rem') },
         h('p', { style: microLabel }, w('Files it names')),
         ...list.map(f => h('div', { key: f.path, title: shortHome(f.path), style: { ...line, background: CARD, padding: '0.35rem 0.75rem', display: 'grid', gap: '0.1rem' } },
-          readable(shortHome(f.path)) ? h(PathLink, { p: f.path, label: f.name }) : h('span', { dir: 'auto', style: { ...wrap, fontFamily: MONO, fontSize: '0.78rem', fontWeight: 500 } }, f.name),
+          readable(shortHome(f.path)) ? h(PathLink, { p: f.path, label: f.name, place: `${place}:files` }) : h('span', { dir: 'auto', style: { ...wrap, fontFamily: MONO, fontSize: '0.78rem', fontWeight: 500 } }, f.name),
           h('span', { dir: 'auto', style: { ...wrap, fontSize: '0.72rem', color: T3 } }, [f.out ? shortHome(f.head) : f.head, ...f.tail].join(' › ')))))
     : null
 }
@@ -4409,7 +4445,7 @@ function Briefing({ c, t, w, name, go, detail }) {
           h('p', { dir: 'auto', style: microLabel }, [w("The agent's last word"), name, body.last.at > 0 ? ago(t, body.last.at) : ''].filter(Boolean).join(' · ')),
           h(Doc, { src: body.last.text, k: `l:${key}`, w, all: detail }))
       : null,
-    h(Files, { list: filesOf([c.files, body && body.doc, body && body.last && body.last.text, ...(body ? body.files : [])], c.task, w), w }))
+    h(Files, { list: filesOf([c.files, body && body.doc, body && body.last && body.last.text, ...(body ? body.files : [])], c.task, w), w, place: c.id }))
 }
 
 // "Discuss with <agent>": a chat draft in the app, pointed at that agent, with the question quoted and NOT sent. An app that cannot do it gets the console's link.
@@ -4462,13 +4498,13 @@ function Ask({ c, row, t, w, name, base, label, detail }) {
       c.q ? h('span', { style: { ...muted, fontSize: '0.72rem' } }, w('Filed as a question')) : null),
     head ? h('div', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '0.9rem' } }, head) : null,
     c.triage ? h('p', { role: 'note', dir: 'auto', style: { ...muted, ...wrap, margin: 0, fontSize: '0.8rem' } }, c.triage) : null,
-    shown ? h('div', { dir: 'auto', style: { ...flex('0.5rem'), ...wrap, fontSize: '0.84rem' } }, ...paras(shown, 'p')) : null,
+    shown ? h('div', { dir: 'auto', style: { ...flex('0.5rem'), ...wrap, fontSize: '0.84rem' } }, ...paras(shown, `${c.id}:p`)) : null,
     !detail && (shown !== c.said || open) ? btn(open ? w('Show less') : w('Read all ({n} characters)', { n: chars(c.said).length }), () => flip(`r:${c.id}`), 'more', { ...button, alignSelf: 'flex-start', fontSize: '0.75rem' }) : null,
     approval && c.payload.length ? h('section', { 'aria-label': c.action || w('The briefing'), style: { ...line, borderRadius: '0.625rem', background: CARD, padding: '0.7rem 0.9rem', display: 'grid', gap: '0.3rem' } },
       c.action ? h('p', { dir: 'auto', style: microLabel }, c.action) : null,
       c.payload.map(([k, v]) => h('div', { key: k, dir: 'auto', style: { ...wrap, display: 'flex', gap: '0.75rem', fontSize: '0.84rem' } }, h('span', { style: muted }, k), h('span', null, v)))) : null,
     c.task && !approval ? h(Briefing, { c, t, w, name, go: here, detail }) : null,
-    c.task && !approval ? null : h(Files, { list: filesOf([c.files], '', w), w }),
+    c.task && !approval ? null : h(Files, { list: filesOf([c.files], '', w), w, place: c.id }),
     wait.length ? h('div', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.74rem' } }, wait.join(' · ')) : null,
     opts ? h('p', { style: microLabel }, w('Your decision')) : null,
     c.groups.map((g, i) =>
@@ -4479,16 +4515,18 @@ function Ask({ c, row, t, w, name, base, label, detail }) {
               g.label ? h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '0.8rem' } }, g.label) : null)
           : null,
         h('ul', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 14rem), 1fr))', gap: '0.4rem', margin: 0, padding: 0 } }, g.opts.map(o => {
+          // The chosen one wears the console's selected look (`.mc-ticket-choice.is-picked`): the ink as ground, the card colour as letter.
+          const on = Boolean(c.pick) && chosen(c.pick, o.code, o.asks)
           const inner = [
-            h('span', { key: 'c', style: { flex: 'none', border: '1px solid var(--ui-stroke-primary)', borderRadius: '999px', padding: '0 0.4rem', fontFamily: MONO, fontSize: '0.72rem', fontWeight: 600 } }, o.code),
+            h('span', { key: 'c', style: { flex: 'none', border: '1px solid var(--ui-stroke-primary)', borderRadius: '999px', padding: '0 0.4rem', fontFamily: MONO, fontSize: '0.72rem', fontWeight: 600, ...(on ? { borderColor: INVERSE } : null) } }, o.code),
             h('span', { key: 'w', dir: 'auto', style: { minWidth: 0, overflowWrap: 'break-word', flex: '1 1 7rem', fontSize: '0.86rem', fontWeight: 500 } }, o.text),
-            o.rec ? h('span', { key: 'r', style: { flex: 'none', color: PRIMARY, background: tint(GREEN, 22), borderRadius: '0.25rem', padding: '0 0.375rem', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.02em' } }, w('Recommended')) : null
+            o.rec ? h('span', { key: 'r', style: { flex: 'none', color: PRIMARY, background: tint(GREEN, 22), borderRadius: '0.25rem', padding: '0 0.375rem', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.02em', ...(on ? { color: INVERSE, background: 'transparent' } : null) } }, w('Recommended')) : null
           ]
           const box = { ...line, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.25rem 0.5rem', padding: '0.45rem 0.7rem', minHeight: '2.75rem', minWidth: 0, background: CARD, borderColor: 'var(--ui-stroke-primary)', ...(o.rec ? { borderColor: `color-mix(in srgb, ${GREEN} 60%, transparent)`, background: `color-mix(in srgb, ${GREEN} 10%, transparent)` } : null) }
 
           return h('li', { key: o.code, style: { listStyle: 'none', minWidth: 0, display: 'flex', flexDirection: 'column' } },
             c.pick && CODE.test(o.code) && !o.keep
-              ? h('button', { type: 'button', disabled: busy() || mine(c.pick), style: { ...box, flex: 1, textAlign: 'start', font: 'inherit', color: 'inherit', cursor: 'pointer' }, ...ring, onClick: o.asks ? () => { typed(c.pick, `${o.code}: `); ANS.focus = 'box'; tell() } : () => reviewing(c.pick, row.key, name, row.title, o.code) }, inner)
+              ? h('button', { type: 'button', 'aria-pressed': on ? 'true' : 'false', disabled: busy() || (mine(c.pick) && ANS.flow.stage !== 'review'), style: { ...box, flex: 1, textAlign: 'start', font: 'inherit', color: 'inherit', cursor: 'pointer', ...(on ? { background: PRIMARY, borderColor: PRIMARY, color: INVERSE } : null) }, ...ring, onClick: o.asks ? () => seeding(c.pick, o.code) : () => reviewing(c.pick, row.key, name, row.title, o.code) }, inner)
               : h('div', { style: { ...box, flex: 1 } }, inner))
         })))),
     // M578: a fact question, or an option of one, can be answered here (the option that asks for a value starts the same box with its code); the rest needs the console.
@@ -6410,6 +6448,17 @@ function Peek({ path, md, t, w, url, k }) {
     body && body.truncated ? h('p', { style: { ...muted, margin: 0, fontSize: '0.75rem' } }, t.ovCut) : null,
     url ? btn(t.openConsole, goTo(url), 'oc', { ...button, alignSelf: 'flex-start', minHeight: tapMin('1.75rem'), fontSize: '0.75rem' }) : null)
 }
+// A picture, from the same route the ticket's pictures come from (M648).
+function OvPicture({ path, name, t, w, url, onClose, k }) {
+  const s = useGet(`p:${path}`, pictureRead(path))
+  const src = pictureOf(s.v)
+
+  return h('div', { style: flex('0.4rem', { padding: '0.4rem 0 0.6rem 1.5rem' }) },
+    src ? h(Picture, { src, name, k, w, onClose })
+      : s.wait || (!s.v && !s.e) ? h('p', { role: 'status', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, w('Reading the file…'))
+        : h('p', { role: 'status', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, pictureSaid(t, s.e || new Error('the file is not a picture'))),
+    url ? btn(t.openConsole, goTo(url), 'oc', { ...button, alignSelf: 'flex-start', minHeight: tapMin('1.75rem'), fontSize: '0.75rem' }) : null)
+}
 // One level of a folder: GET /projects/{ref}/files?root=&path=. Folders open in place, a file with a small text opens its text; the rest opens in the console.
 function Level({ ref, root, parts, depth, t, w, url }) {
   const here = parts.join('/')
@@ -6432,17 +6481,20 @@ function Level({ ref, root, parts, depth, t, w, url }) {
       const on = open.has(name)
       const size = num(e.size)
       const full = `${root.replace(/\/+$/, '')}/${parts.concat(name).join('/')}`
-      const peek = !folder && size <= OV_PREVIEW_MAX && ovPeekable(name)
-      const act = folder ? (depth < OV_DEPTH ? () => toggle(name) : goTo(url)) : peek ? () => toggle(name) : goTo(url)
+      const pic = !folder && PICTURE.test(name)
+      const peek = pic || (!folder && size <= OV_PREVIEW_MAX && ovPeekable(name))
+      const shut = () => { toggle(name); ANS.focus = `file:${full}` }
+      const act = folder ? (depth < OV_DEPTH ? () => toggle(name) : goTo(url)) : pic ? () => { if (on) shut(); else { ANS.focus = `pic:${full}`; toggle(name) } } : peek ? () => toggle(name) : goTo(url)
 
       return h('div', { key: name, style: flex('0') },
-        h('button', { type: 'button', disabled: !act, 'aria-expanded': folder || peek ? (on ? 'true' : 'false') : undefined, 'aria-label': folder ? w('Open the folder {name}', { name }) : w('Open the file {name}', { name }), title: name,
+        h('button', { type: 'button', ref: pic ? grab(`file:${full}`) : undefined, disabled: !act, 'aria-expanded': folder || peek ? (on ? 'true' : 'false') : undefined, 'aria-label': folder ? w('Open the folder {name}', { name }) : w('Open the file {name}', { name }), title: name,
           style: { display: 'flex', alignItems: 'center', gap: '0.5rem', width: '100%', minHeight: '2rem', padding: `0.25rem 0.3rem 0.25rem ${depth * 1.1 + 0.2}rem`, background: 'none', border: 0, ...hairline, color: PRIMARY, font: 'inherit', fontSize: '0.84rem', textAlign: 'start', cursor: act ? 'pointer' : 'default', minWidth: 0 }, ...ring, onClick: act || undefined },
           h('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '0.9rem', ...muted, fontSize: '0.75rem' } }, folder ? (on ? '\u25BE' : '\u25B8') : ''),
           h('span', { dir: 'auto', style: { ...wrap, flex: '1 1 auto', fontWeight: folder ? 600 : 400 } }, name),
           h('span', { style: { ...muted, fontSize: '0.75rem', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } }, [folder ? '' : fmtSize(size), isoSecs(e.modified_at) ? ago(t, isoSecs(e.modified_at)) : ''].filter(Boolean).join(' · '))),
         folder && on ? h(Level, { ref, root, parts: parts.concat(name), depth: depth + 1, t, w, url }) : null,
-        peek && on ? h(Peek, { path: full, md: OV_MD.test(name), t, w, url, k: full }) : null)
+        pic && on ? h(OvPicture, { path: full, name, t, w, url, onClose: shut, k: full }) : null,
+        !pic && peek && on ? h(Peek, { path: full, md: OV_MD.test(name), t, w, url, k: full }) : null)
     }),
     rows.length > shown ? btn(w('Show more'), () => setShown(n => n + OV_STEP), 'more', { ...linkBtn, alignSelf: 'flex-start', marginInlineStart: `${depth * 1.1 + 0.2}rem` }) : null,
     d.truncated ? h('p', { style: { ...muted, margin: 0, fontSize: '0.75rem', paddingInlineStart: `${depth * 1.1 + 0.2}rem` } }, w('This folder holds {total} entries; the first {limit} are listed.', { total: Math.floor(num(d.total)), limit: Math.floor(num(d.limit)) || rows.length })) : null)
@@ -6676,6 +6728,10 @@ const ovl = (c, keep) => {
   if (!l || !l.length) return c
 
   const o = Object.assign({}, ...l.map(x => x.o))
+  // A board's card carries its comments as a count, the card page as the list itself (newest first): each pending comment is added in the shape that is there.
+  const said = l.map(x => x.o.said).filter(Boolean)
+
+  if (said.length) o.comments = Array.isArray(c.comments) ? [...said.reverse(), ...c.comments] : c.comments + said.length
 
   return { ...c, ...o, gone: keep ? false : o.gone === true }
 }
@@ -6864,7 +6920,7 @@ const labelsOf = (c, add, remove) => {
 
   perform({ what: 'labels', c, w: ['POST', `${taskPath(c)}/labels`, { board: c.board, add, remove }], opt: { labels: all.slice(0, 12), lall: all }, after: () => dropDrafts(ckey(c), 'label') })
 }
-const comment = (c, said) => perform({ what: 'comment', c, w: ['POST', `${taskPath(c)}/comments${bq(c.board)}`, { body: said }], opt: { comments: c.comments + 1 }, after: () => dropDrafts(ckey(c), 'comment') })
+const comment = (c, said) => perform({ what: 'comment', c, w: ['POST', `${taskPath(c)}/comments${bq(c.board)}`, { body: said }], opt: { said: { by: '', at: Date.now() / 1000, text: said } }, after: () => dropDrafts(ckey(c), 'comment') })
 // Saved over what was read when Edit opened only if the card still says that: read it once more first, and a changed or unreadable card saves nothing.
 async function saveEdit(c, fields) {
   const k = ckey(c)
@@ -8197,7 +8253,22 @@ const useHomeDir = () => {
 }
 const shortHome = p => (HOME_DIR && p.startsWith(`${HOME_DIR}/`) ? `~${p.slice(HOME_DIR.length)}` : p)
 const FILES = new Map()
-const readable = p => /^~\/output\/./.test(p) && KIND.test(p) && !/\.(?:png|jpe?g|webp|gif|pdf)$/i.test(p)
+const readable = p => /^~\/output\/./.test(p) && KIND.test(p) && !/\.pdf$/i.test(p)
+// M648: a picture opens here too. The console checks the path as for a text file and sends the bytes; only a data address made of those is drawn, never a remote one.
+const PICTURE = /\.(?:png|jpe?g|webp|gif)$/i
+const pictureRead = p => `/output-files/preview?path=${enc(p)}&as=json`
+const pictureOf = r => (isObj(r) && /^image\/(?:png|jpeg|webp|gif)$/.test(String(r.type)) && typeof r.data === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(r.data) ? `data:${r.type};base64,${r.data}` : '')
+const pictureSaid = (t, err) => (/too-large/.test(String(err && err.message)) ? t.w('This picture is too large to show here. Open it in Mission Control.') : t.w('The file could not be read: {error}', { error: causeOf(t, err) }))
+// The picture takes the focus when it appears; Escape or the button closes it (`onClose` sends the focus back to the name that opened it).
+function Picture({ src, name, k, w, onClose }) {
+  // A tall one is small in the box: a press draws it at the box's full width, to be scrolled.
+  const wide = UI.open.has(`z:${k}`)
+
+  return h('span', { tabIndex: -1, ref: grab(`pic:${k}`), onKeyDown: e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }, style: flex('0.35rem', { alignItems: 'flex-start' }) },
+    h('button', { type: 'button', 'aria-pressed': wide ? 'true' : 'false', 'aria-label': wide ? w('Show the picture smaller') : w('Show the picture at full width'), style: { background: 'none', border: 0, padding: 0, margin: 0, cursor: wide ? 'zoom-out' : 'zoom-in', maxWidth: '100%', ...(wide ? { display: 'block', width: '100%', maxHeight: '70vh', overflow: 'auto' } : null) }, ...ring, onClick: () => flip(`z:${k}`) },
+      h('img', { src, alt: name, style: { ...line, display: 'block', maxWidth: '100%', maxHeight: wide ? 'none' : '22rem', width: wide ? '100%' : undefined, objectFit: 'contain' } })),
+    h('button', { type: 'button', style: small, ...ring, onClick: onClose }, w('Close the picture')))
+}
 async function openFile(p) {
   if (FILES.has(p) && FILES.get(p).s !== 'err') return
 
@@ -8205,6 +8276,15 @@ async function openFile(p) {
   tell()
 
   try {
+    if (PICTURE.test(p)) {
+      const src = pictureOf(await get(pictureRead(p)))
+
+      FILES.set(p, src ? { s: 'ok', src } : { s: 'err', e: new Error('the file is not a picture') })
+      tell()
+
+      return
+    }
+
     const r = await get(`/output-files?path=${enc(p)}`)
 
     FILES.set(p, isObj(r) && typeof r.text === 'string' ? { s: 'ok', text: cut(text(r.text), 20000), cut: r.truncated === true || r.text.length > 20000 } : { s: 'err', e: new Error('the file is not text') })
@@ -8214,30 +8294,44 @@ async function openFile(p) {
 
   tell()
 }
-function FileBody({ p, t, w }) {
+function FileBody({ p, k, t, w, onClose }) {
   const r = FILES.get(p)
 
   if (!r || r.s === 'load') return h('p', { role: 'status', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, w('Reading the file'))
-  if (r.s === 'err') return h('p', { role: 'status', style: { ...warn, ...wrap, fontSize: '0.8rem' } }, w('The file could not be read: {error}', { error: causeOf(t, r.e) }))
+  if (r.s === 'err') return h('p', { role: 'status', style: { ...warn, ...wrap, fontSize: '0.8rem' } }, PICTURE.test(p) ? pictureSaid(t, r.e) : w('The file could not be read: {error}', { error: causeOf(t, r.e) }))
+  if (r.src) return h(Picture, { src: r.src, name: p.split('/').pop(), k, w, onClose })
 
   return h('pre', { dir: 'auto', tabIndex: 0, style: { ...line, ...wrap, background: DEEP, margin: 0, padding: '0.6rem 0.8rem', maxHeight: '22rem', overflow: 'auto', fontFamily: MONO, fontSize: '0.75rem', whiteSpace: 'pre-wrap' } }, r.text + (r.cut ? ' …' : ''))
 }
-function PathLink({ p, label }) {
+function PathLink({ p, label, place }) {
   const t = useLang()
   const w = t.w
 
   useHomeDir()
 
+  // Each place a path is drawn opens on its own: the same file can be named in the words and under "Files it names". The place is named by the caller (the ask and
+  // where in it), so what was unfolded is still unfolded on the way back to the page.
+  const own = String(place || '')
   const short = shortHome(p)
-  const shown = UI.open.has(`f:${p}`)
+  const at = `f:${p}#${own}`
+  const focus = `${short}#${own}`
+  const shown = UI.open.has(at)
 
   useAnswerFlow()
 
   if (!readable(short)) return h('code', { title: short, style: CODE_CHIP }, short)
 
+  // A closed picture is let go, and read again at the next press.
+  const close = () => {
+    flip(at)
+    if (![...UI.open].some(k => k.startsWith(`f:${p}#`))) FILES.delete(short)
+    ANS.focus = `file:${focus}`
+    tell()
+  }
+
   return h('span', { style: { display: 'inline' } },
-    h('button', { type: 'button', 'aria-expanded': shown ? 'true' : 'false', 'aria-label': t.ptOpenFile(short.split('/').pop()), title: short, style: { background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', ...CODE_CHIP, color: PRIMARY, textDecoration: 'underline', cursor: 'pointer', overflowWrap: 'anywhere', textAlign: 'start' }, ...ring, onClick: () => { flip(`f:${p}`); openFile(short) } }, label || short),
-    shown ? h('span', { style: { display: 'block', margin: '0.35rem 0' } }, h(FileBody, { p: short, t, w })) : null)
+    h('button', { type: 'button', ref: grab(`file:${focus}`), 'aria-expanded': shown ? 'true' : 'false', 'aria-label': t.ptOpenFile(short.split('/').pop()), title: short, style: { background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', ...CODE_CHIP, color: PRIMARY, textDecoration: 'underline', cursor: 'pointer', overflowWrap: 'anywhere', textAlign: 'start' }, ...ring, onClick: () => { if (!PICTURE.test(short)) { flip(at); openFile(short) } else if (shown) close(); else { ANS.focus = `pic:${focus}`; flip(at); openFile(short) } } }, label || short),
+    shown ? h('span', { style: { display: 'block', margin: '0.35rem 0' } }, h(FileBody, { p: short, k: focus, t, w, onClose: close })) : null)
 }
 // The groups of the list "by label" (labels.js groupsOf): each ticket once, under the first of the labels picked it carries, else its most common; No label last.
 const groupsOfRows = (rows, all) => {
@@ -9052,14 +9146,12 @@ function HomePage() {
   // M631 then M630: who is stopped in a chat, then what failed, above the day's blocks.
   body.push(h(ChatWaits, { key: 'cw', t, names: people }), h(WentWrong, { key: 'ww', t, w, base, names: people }), h(HomeSignals, { key: 'sig', t, names: people }))
   body.push(h(Schedule, { key: 'sc', q: day, w, t, base }), h(ConsoleStatus, { key: 'cs', q: home, w }), h(Activity, { key: 'ac', q: feed, w, t, base }), h(Brief, { key: 'br', q: home, w, t, base, rows: okT ? tk.rows : [] }))
-  body.push(openBtn(base || null, t), h(NoteSwitch, { key: 'note', t }), h(AppSwitches, { key: 'sw', t }), hasTeamPanel() ? h('button', { key: 'team', type: 'button', style: { ...linkBtn, color: PRIMARY, alignSelf: 'flex-start' }, ...ring, onClick: openTeam }, t.palTeam) : null, h('p', { key: 'pv', style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.pageVersion(PAGE_VERSION)))
+  body.push(openBtn(base || null, t), h(NoteSwitch, { key: 'note', t }), h(AppSwitches, { key: 'sw', t }), h('p', { key: 'pv', style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.pageVersion(PAGE_VERSION)))
 
   return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '2.25rem 1.5rem' }) },
     h('div', { style: flex('1.25rem', { width: '100%', maxWidth: '84rem', marginInline: 'auto' }) },
       h('h1', { style: { fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-0.025em', margin: '0 0 0.25rem' } }, w(hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (name ? ', ' : ''), name ? h('span', { dir: 'auto', style: { textTransform: 'capitalize' } }, name) : null, '.'),
       h(Headline, { tk: okT ? tk : null, sure, err, working: work.data && !work.isError ? work.data.names : null, chats, handled: handled.isError ? null : handledState(handled), t }),
-      // A second door to the team panel, at the top (M629).
-      hasTeamPanel() ? h('button', { key: 'teamTop', type: 'button', style: { ...button, alignSelf: 'flex-start', minHeight: tapMin('2rem') }, ...ring, onClick: openTeam }, t.palTeam) : null,
       ...body))
 }
 
@@ -9428,7 +9520,7 @@ Object.assign(STRINGS.en, {
   demoNote: 'Hides names and titles the console knows, on these screens. Card text, documents, files, chat messages, your drafts and Hermes’ own screens stay visible, as does a name written another way (a nickname, an initial).',
   demoFull: 'There are too many names to mask them all: check the screen before you show it.',
   cardsLabel: 'Show created cards in chats',
-  cardsNote: 'Desktop chats only, for agents with the chat plugin on.',
+  cardsNote: 'App chats (a phone gets a link), for agents with the chat plugin on.',
   cardsFailed: 'The switch could not be saved.',
   fix: 'Fix it',
   fixOf: n => `Fix: ${n}`,
@@ -9475,7 +9567,7 @@ Object.assign(STRINGS.nl, {
   demoNote: 'Verbergt namen en titels die de console kent, op deze schermen. Niet: tekst van kaarten, documenten, bestanden, chatberichten, je concepten, de schermen van Hermes zelf en een anders geschreven naam (bijnaam, initiaal).',
   demoFull: 'Er zijn te veel namen om ze allemaal te verbergen: controleer het scherm voor je het toont.',
   cardsLabel: 'Aangemaakte kaarten in chats tonen',
-  cardsNote: 'Alleen desktopchats, voor agenten met de chatplugin aan.',
+  cardsNote: 'Chats in de app (telefoon: een link), voor agenten met de chatplugin aan.',
   cardsFailed: 'De schakelaar kon niet worden opgeslagen.',
   fix: 'Los op',
   fixOf: n => `Oplossen: ${n}`,
@@ -9522,7 +9614,7 @@ Object.assign(STRINGS.fr, {
   demoNote: 'Masque les noms et titres connus de la console, sur ces écrans. Ne masque pas le texte des cartes, les documents, les fichiers, les messages, vos brouillons, les écrans d’Hermes ni un nom écrit autrement (surnom, initiale).',
   demoFull: 'Il y a trop de noms pour tous les masquer\u00a0: vérifiez l’écran avant de le montrer.',
   cardsLabel: 'Afficher les cartes créées dans les discussions',
-  cardsNote: 'Discussions de l’application seulement, pour les agents avec le module de discussion.',
+  cardsNote: 'Chats de l’application (lien sur téléphone), pour les agents avec le module de discussion.',
   cardsFailed: 'Le réglage n’a pas pu être enregistré.',
   fix: 'Réparer',
   fixOf: n => `Réparer\u00a0: ${n}`,
@@ -11136,8 +11228,11 @@ function TeamPanel() {
     })))
 }
 
+// The panel sits beside a chat: on one of the console's own pages it has no size (a Webapp trial showed nothing), so the squad page is opened instead.
+const onOwnPage = () => typeof window === 'object' && !!window && /^#\/mission-control/.test(String((window.location && window.location.hash) || ''))
+
 function openTeam() {
-  if (!hasTeamPanel()) {
+  if (!hasTeamPanel() || onOwnPage()) {
     if (!answering()) host.navigate(SQUAD_PATH)
 
     return
