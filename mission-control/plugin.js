@@ -1,4 +1,4 @@
-// page-version: 1.26.0 (raise with every change, or the app offers no update)
+// page-version: 1.27.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with narrow exceptions. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -26,7 +26,7 @@ import { createElement as reactH, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.26.0' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.27.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -247,6 +247,17 @@ const STRINGS = {
     ansLimit: 'Limit reached. Answer in Mission Control with your passkey, or try again later.',
     ansRefused: 'Mission Control did not accept this answer. Answer in Mission Control instead.',
     ansFail: 'Could not send. Answer in Mission Control.',
+    ansGone: 'This was already answered, or the card has moved on. Nothing was sent.',
+    hereUnfold: 'Read the whole question to answer here.',
+    hereLong: 'This question is too long to answer from here. Answer it on its ticket.',
+    hereOther: 'Something else on this one is answered on its ticket.',
+    hereTicket: 'Open ticket',
+    hereKeep: 'To keep it blocked, open the ticket.',
+    hereQuestion: title => `Question: ${title}`,
+    hereDone: 'Your answer',
+    hereOwn: 'Answer in your own words',
+    ansChanged: 'The question changed. Nothing was sent. Read it again and answer.',
+    ansHidden: 'Cancelled: the answer was out of sight, so nothing was sent.',
     ansUnsure: 'No reply came back, so the answer may or may not have arrived. Check in Mission Control before sending it again.',
     kinds: { decision: 'Decision to make', approval: 'Approval to give', fact: 'Fact to fill in', access: 'Access to grant', action: 'Action only you can take', question: 'Question' },
     squadTitle: 'Your squad',
@@ -518,6 +529,17 @@ const STRINGS = {
     ansLimit: 'Limiet bereikt. Antwoord in Mission Control met je passkey, of probeer later.',
     ansRefused: 'Mission Control nam dit antwoord niet aan. Antwoord in plaats daarvan in Mission Control.',
     ansFail: 'Versturen is niet gelukt. Antwoord in Mission Control.',
+    ansGone: 'Dit was al beantwoord, of de kaart is al verder. Er is niets verstuurd.',
+    hereUnfold: 'Lees de hele vraag om hier te antwoorden.',
+    hereLong: 'Deze vraag is te lang om hier te beantwoorden. Antwoord op het ticket.',
+    hereOther: 'Iets anders hiervan beantwoord je op het ticket.',
+    hereTicket: 'Open ticket',
+    hereKeep: 'Open het ticket om het geblokkeerd te houden.',
+    hereQuestion: title => `Vraag: ${title}`,
+    hereDone: 'Je antwoord',
+    hereOwn: 'Antwoord in je eigen woorden',
+    ansChanged: 'De vraag is veranderd. Er is niets verstuurd. Lees hem opnieuw en antwoord.',
+    ansHidden: 'Geannuleerd: het antwoord was niet in beeld, dus er is niets verstuurd.',
     ansUnsure: 'Er kwam geen antwoord terug, dus het antwoord is misschien wel of niet aangekomen. Kijk in Mission Control na voordat je het opnieuw verstuurt.',
     kinds: { decision: 'Beslissing om te nemen', approval: 'Goedkeuring om te geven', fact: 'Gegeven om in te vullen', access: 'Toegang om te verlenen', action: 'Actie die alleen jij kunt doen', question: 'Vraag' },
     squadTitle: 'Team',
@@ -789,6 +811,17 @@ const STRINGS = {
     ansLimit: 'Limite atteinte. Répondez dans Mission Control avec votre passkey, ou réessayez.',
     ansRefused: 'Mission Control n\'a pas accepté cette réponse. Répondez plutôt dans Mission Control.',
     ansFail: 'Envoi impossible. Répondez dans Mission Control.',
+    ansGone: 'On y a déjà répondu, ou la carte a avancé. Rien n\'a été envoyé.',
+    hereUnfold: 'Lisez toute la question pour répondre ici.',
+    hereLong: 'Cette question est trop longue pour y répondre ici. Répondez sur le ticket.',
+    hereOther: 'Autre chose ici se traite sur le ticket.',
+    hereTicket: 'Ouvrir le ticket',
+    hereKeep: 'Pour le laisser bloqué, ouvrez le ticket.',
+    hereQuestion: title => `Question\u00a0: ${title}`,
+    hereDone: 'Votre réponse',
+    hereOwn: 'Répondez avec vos propres mots',
+    ansChanged: 'La question a changé. Rien n\'a été envoyé. Relisez-la et répondez.',
+    ansHidden: 'Annulé\u00a0: la réponse n\'était plus à l\'écran, rien n\'a été envoyé.',
     ansUnsure: 'Aucune réponse n\'est revenue, la réponse est peut-être arrivée ou non. Vérifiez dans Mission Control avant de la renvoyer.',
     kinds: { decision: 'Décision à prendre', approval: 'Approbation à donner', fact: 'Information à renseigner', access: 'Accès à accorder', action: 'Action que vous seul pouvez accomplir', question: 'Question' },
     squadTitle: 'Équipe',
@@ -3096,16 +3129,25 @@ const lettered = said => {
   return opts.some(o => /^[a-z]/.test(o.w)) || opts.filter(o => rec1(o.w)).length > 1 ? null : [{ letter: '', label: '', opts }]
 }
 // The reason without the lines that are the options (reasonWithoutOptions); a one-line reason is kept whole.
+// M649: a line goes only when it is itself a parsed option or a decision's own heading; a warning that merely starts like one stays.
+const bare = s => s.replace(/\*\*|`/g, '').replace(/[\s:,;–—-]+$/, '').trim()
 const without = (said, gs) => {
   if (!said.includes('\n')) return said
   const texts = new Set()
   const codes = new Set()
   gs.forEach(g => { g.letter && codes.add(g.letter); g.opts.forEach(o => texts.add(o.w.trim())) })
+  // A decision's heading line: its name alone ("A plan"), or its name and then its options ("A Data: A1 x · A2 y"). The name is drawn whole.
+  const heading = m => gs.some(g => {
+    if (g.letter !== m[1]) return false
+    const own = codedLine({ letter: g.letter, text: m[2].trim() })
+
+    return own ? own.label === g.label && own.opts.every(o => texts.has(o.w.trim())) : bare(m[2]) === g.label
+  })
   const kept = []
   for (const l of said.split('\n')) {
     const under = [...codes].filter(c => below(c, l)).map(c => optionsOf(c, l.replace(LEAD, '').trim()))[0]
     if (under && under.every(o => texts.has(o.w.trim()))) continue
-    if ([LETTER.exec(l), NUMBER.exec(l)].some(m => m && (texts.has(m[2].trim()) || codes.has(m[1])))) continue
+    if ([LETTER.exec(l), NUMBER.exec(l)].some(m => m && (texts.has(m[2].trim()) || heading(m)))) continue
     if (!l.trim() && kept.length && !kept[kept.length - 1].trim()) continue
     kept.push(l)
   }
@@ -3121,7 +3163,7 @@ const shape = gs => {
     const rec = g.opts.map(o => rec1(o.w))
     const one = rec.filter(Boolean).length === 1
 
-    return { letter: g.letter, label: cut(g.label, MAX_LABEL), opts: g.opts.map((o, n) => ({ code: o.code, rec: one && rec[n], keep: KEEP.test(o.w), asks: ASKS.test(words(o.w, false)), text: cut(words(o.w, one && rec[n]), 120) })) }
+    return { letter: g.letter, label: g.label, opts: g.opts.map((o, n) => ({ code: o.code, rec: one && rec[n], keep: KEEP.test(o.w), asks: ASKS.test(words(o.w, false)), text: cut(words(o.w, one && rec[n]), 120), all: words(o.w, one && rec[n]) })) }
   })
 }
 // A reason's decisions: the one-line rule first, then the lines' (the console's order); `text` is what is left to say beside them.
@@ -3165,6 +3207,8 @@ const askOf = (a, own) => {
     like: a.type === 'fact' || q,
     // The whole question for the box's "show the whole question" (the card itself shows only its first lines).
     full: takes(a) ? cut(raw, 2000) : '',
+    // M649: whether `full` is the whole question; answering where only this panel is seen needs all of it.
+    whole: Array.from(raw).length <= 2000,
     wait: wait > 0 && Number.isFinite(wait) ? wait : 0,
     task: text(a.task_id).slice(0, 200),
     board,
@@ -3175,6 +3219,8 @@ const askOf = (a, own) => {
     // M627: what decides whether it can be put off (never a high one, an approval or an access question), and which question the page showed.
     later: a.source === 'blocked_task' && !high && a.type !== 'approval' && a.type !== 'access',
     since: Number(a.waiting_since) > 0 ? Number(a.waiting_since) : null,
+    // M649: the console's fingerprint of the question, sent back with an answer.
+    mark: text(a.question_hash).slice(0, 64),
     pid: text(a.proposal_id).slice(0, 200),
     hash: /^[0-9a-f]{64}$/.test(text(a.payload_hash)) ? text(a.payload_hash) : '',
     canon: cut(text(a.canonical_payload), 20000),
@@ -3474,7 +3520,13 @@ async function homeRead() {
   }
 }
 // The name for the greeting: the console's own user (/me), never a name this page makes up.
-const meRead = () => get('/me').then(m => ({ name: isObj(m) ? text(m.display_name).trim().slice(0, MAX_LABEL) : '' }), () => ({ name: '' }))
+// M649: also who may answer where. A console without users has no /me (404): its one person is the owner. Any other failure is thrown.
+const meRead = () => get('/me').then(
+  m => ({ name: isObj(m) ? text(m.display_name).trim().slice(0, MAX_LABEL) : '', owner: isObj(m) && m.owner === true, viewer: isObj(m) && m.role === 'viewer' }),
+  e => {
+    if (statusOf(e) === 404) return { name: '', owner: true, viewer: false }
+    throw e // not an answer: what was read before stands, and it is read again
+  })
 const today = () => {
   const d = new Date()
 
@@ -3749,13 +3801,49 @@ const cancelHold = (quiet, kind = 'cancelled') => {
 
   tell()
 }
+// M649: the answer step is drawn somewhere (maybe twice: two cards in a chat), and the app keeps a chat or a tab it no longer shows. The elements drawn for it are
+// remembered; a hold goes on only while one of them is on screen, and ends only when the last one is gone.
+const STAGES = new Set()
+const stageEl = askId => el => {
+  if (el) {
+    el.ansAsk = askId
+    STAGES.add(el)
+  }
+}
+const stagesOf = askId => [...STAGES].filter(el => {
+  if (!el.isConnected) STAGES.delete(el)
+
+  return el.isConnected && el.ansAsk === askId
+})
+// Showing, which is not the same as scrolled into view (a card above or below the fold still counts): in a window that is not hidden, under no element the app
+// marks as a kept tab or a covered or inert page, not hidden by style, and with a box.
+const shownNow = el => {
+  if (typeof document === 'object' && document.visibilityState === 'hidden') return false
+
+  for (let n = el; n && (typeof document !== 'object' || n !== document.documentElement); n = n.parentElement) {
+    if (n.getAttribute && (n.getAttribute('data-pane-hidden') !== null || n.getAttribute('data-route-covered') !== null || n.getAttribute('inert') !== null || n.getAttribute('aria-hidden') === 'true')) return false
+  }
+
+  if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true, checkOpacity: true, checkVisibilityCSS: true })) return false
+
+  return el.getClientRects().length > 0
+}
+const inSight = askId => stagesOf(askId).some(shownNow)
+// What each ask showed when it was last drawn: the question's own fingerprint, its time and its words. A review keeps the one it was made against.
+const SHOWN = new Map()
+const shownAsk = c => {
+  const id = c.fact || c.pick
+
+  if (id) SHOWN.set(id, { hash: c.mark, since: c.since, key: JSON.stringify([c.mark, c.since, c.full]) })
+}
+const moved = flow => Boolean(flow.seen && SHOWN.has(flow.askId) && SHOWN.get(flow.askId).key !== flow.seen.key)
 const reviewing = (askId, ticketId, agent, title, code) => {
   const said = code || draftOf(askId)
 
   if (busy() || !sendable(said)) return
 
   // The text sent is the text shown: without the spaces and blank lines around it.
-  ANS.flow = { id: (ANS.seq += 1), askId, ticketId, agent, title, text: said.trim(), pick: Boolean(code), gen: ANS.gen, stage: 'review', left: HOLD }
+  ANS.flow = { id: (ANS.seq += 1), askId, ticketId, agent, title, text: said.trim(), pick: Boolean(code), seen: SHOWN.get(askId), gen: ANS.gen, stage: 'review', left: HOLD }
   ANS.last = null
   ANS.focus = 'review'
   tell()
@@ -3807,8 +3895,10 @@ const again = flow => {
 const failOf = err => {
   const code = statusOf(err)
   const said = String((isObj(err) && err.message) || err || '')
-  const named = (/passkey_required|answer_rate_limit|answer-control-characters/.exec(said) || [''])[0]
+  const named = (/passkey_required|answer_rate_limit|answer-control-characters|ask-changed|ask-already-answered|ask-not-blocked|ask-not-found|ticket-not-found/.exec(said) || [''])[0]
 
+  if (named === 'ask-changed') return 'changed'
+  if (/^(ask|ticket)-/.test(named)) return 'gone'
   if (named === 'answer-control-characters') return 'ctl'
   if (named === 'passkey_required') return 'needs'
   if (named === 'answer_rate_limit' || code === 429) return 'limit'
@@ -3822,6 +3912,19 @@ const refresh = () => {
     for (const k of ['tickets']) queryClient.refetchQueries({ queryKey: [ID, k] }, { cancelRefetch: false })
   }
 }
+// M649: the ask left the list while its answer was in review or held: the hold stops and the reason is said where the answer was. Nothing is sent.
+const goneNow = kind => {
+  const flow = ANS.flow
+
+  stopHold()
+  // Not seen yet (it ended out of sight): kept until it has been drawn where it can be read.
+  ANS.flow = { ...flow, stage: 'result', kind, unseen: !inSight(flow.askId) }
+  ANS.last = { askId: flow.askId, ticketId: flow.ticketId, title: flow.title, kind, seen: false }
+  ANS.focus = 'result'
+  tell()
+}
+// Why a held or reviewed answer may not go on, or ''.
+const stopWhy = flow => (moved(flow) ? 'changed' : inSight(flow.askId) ? '' : 'hidden')
 // The end of a send. `last` is what the page top tells when the card is no longer there to tell it.
 const finish = (flow, kind) => {
   if (flow.gen !== ANS.gen) {
@@ -3849,8 +3952,11 @@ async function fire(flow) {
 
   let kind
 
+  // The question as it was shown, for the console to refuse a newer one. A console without the hash is not told (it would refuse the whole send).
+  const seen = flow.seen && flow.seen.hash ? { seen_question: flow.seen.hash, ...(flow.seen.since ? { seen_waiting_since: flow.seen.since } : null) } : null
+
   try {
-    const done = await within(CTX.rest(`/tickets/${enc(flow.ticketId)}/resolve`, { method: 'POST', body: { ask_id: flow.askId, answer: flow.text }, timeoutMs: SEND_LIMIT }), SEND_LIMIT)
+    const done = await within(CTX.rest(`/tickets/${enc(flow.ticketId)}/resolve`, { method: 'POST', body: { ask_id: flow.askId, answer: flow.text, ...seen }, timeoutMs: SEND_LIMIT }), SEND_LIMIT)
 
     kind = isObj(done) && done.resolved === true ? 'ok' : 'unsure'
   } catch (err) {
@@ -3864,6 +3970,10 @@ const tick = flow => {
     ANS.timer = null
 
     if (!ANS.flow || ANS.flow.id !== flow.id || ANS.flow.stage !== 'hold') return
+
+    const why = stopWhy(flow)
+
+    if (why) return goneNow(why)
 
     const left = flow.left - 1
 
@@ -3892,6 +4002,8 @@ const dropAll = () => {
   ANS.last = null
   ANS.drafts.clear()
   ANS.whole.clear()
+  HERE.clear()
+  SHOWN.clear()
   ptDrop()
 }
 const useAnswerFlow = () => {
@@ -3908,11 +4020,26 @@ const useAnswerFlow = () => {
 // Leaving a page (Back, the sidebar, the other page of the two): a hold or a review is cancelled and nothing is sent; a send already on its way cannot be taken
 // back, so it stays and ends on whichever page is open. Typed drafts, what is unfolded and the filters stay for the way back; a result already shown is cleared.
 const leave = () => {
-  stopHold()
   ptLeave()
 
-  if (!ANS.flow || ANS.flow.stage !== 'sending') ANS.flow = null
+  const flow = ANS.flow
+
+  // M649: a drawing elsewhere (a chat's card beside this page) keeps its answer; else a hold ends, and says so where it was.
+  if (flow && flow.stage !== 'sending' && !stagesOf(flow.askId).length) {
+    if (flow.stage === 'hold') goneNow('hidden')
+    else if (!flow.unseen) ANS.flow = null
+  }
+
   if (ANS.last && ANS.last.seen) ANS.last = null
+}
+// A new `scope` (another person or connection) ends everything of the one before: answers, drafts, the page's memory.
+const enterScope = scope => {
+  if (ANS.scope !== undefined && ANS.scope !== scope) {
+    dropAll()
+    resetUI()
+  }
+
+  ANS.scope = scope
 }
 // The page's own: it listens too (for the line at its top). A new `scope` (another person or connection) ends everything of the one before: answers, drafts,
 // the page's memory. Merely leaving ends only the hold or review.
@@ -3922,12 +4049,7 @@ const usePageAnswers = scope => {
   useEffect(() => {
     const f = () => set(n => n + 1)
 
-    if (ANS.scope !== undefined && ANS.scope !== scope) {
-      dropAll()
-      resetUI()
-    }
-
-    ANS.scope = scope
+    enterScope(scope)
     ANS.subs.add(f)
 
     return function leavePage() {
@@ -3938,7 +4060,7 @@ const usePageAnswers = scope => {
 }
 const small = { ...line, padding: '0.375rem 0.75rem', minHeight: tapMin('0'), cursor: 'pointer' }
 const quiet = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }
-const failText = { fail: 'ansFail', unsure: 'ansUnsure', ctl: 'ansCtl', limit: 'ansLimit', needs: 'ansNeeds', refused: 'ansRefused', cancelled: 'ansCancelled' }
+const failText = { fail: 'ansFail', unsure: 'ansUnsure', ctl: 'ansCtl', limit: 'ansLimit', needs: 'ansNeeds', refused: 'ansRefused', cancelled: 'ansCancelled', gone: 'ansGone', changed: 'ansChanged', hidden: 'ansHidden' }
 // Focus follows the step, once: the element that was asked for (ANS.focus) takes it when it is drawn, and never again on a later redraw.
 const grab = want => el => {
   if (el && ANS.focus === want) {
@@ -3957,17 +4079,24 @@ const toggleWhole = id => {
 function Stage({ askId, agent, title, go, t }) {
   useAnswerFlow()
   useEffect(() => () => {
-    if (mine(askId) && ANS.flow.stage === 'hold') cancelHold(true)
-    else if (mine(askId) && ANS.flow.stage !== 'sending') ANS.flow = null
+    if (!mine(askId) || stagesOf(askId).length) return // another drawing of this answer is still there
+    if (ANS.flow.stage === 'hold') goneNow('hidden')
+    else if (ANS.flow.stage !== 'sending' && !ANS.flow.unseen) ANS.flow = null
   }, [])
 
   const flow = ANS.flow
+  const changed = (flow.stage === 'review' || flow.stage === 'hold') && moved(flow)
+
+  useEffect(() => {
+    if (changed && mine(askId)) goneNow('changed')
+  }, [changed])
+
   const stage = flow.stage
   const note = { ...muted, fontSize: '0.8125rem' }
   const back = flow.pick ? t.ansBack : t.ansEdit
 
   if (stage !== 'result') {
-    return h('div', { style: flex('0.5rem') },
+    return h('div', { 'data-ans-stage': stage, ref: stageEl(askId), style: flex('0.5rem') },
       h('h4', { tabIndex: -1, ref: reviewShown, style: { ...bold, fontSize: '0.9375rem' } }, t.ansReview),
       h('div', { style: note }, `${t.ansTo}: `, h('span', { dir: 'auto', style: wrap }, agent)),
       h('div', { style: note }, `${t.ansAbout}: `, h('span', { dir: 'auto', style: wrap }, title || t.untitled)),
@@ -3989,9 +4118,14 @@ function Stage({ askId, agent, title, go, t }) {
 
   const sure = flow.kind === 'unsure'
 
-  return h('div', { style: flex('0.375rem') },
+  const drawnEl = stageEl(askId)
+
+  return h('div', { 'data-ans-stage': stage, ref: el => {
+      drawnEl(el)
+      if (el && shownNow(el)) flow.unseen = false // read now: leaving may drop it
+    }, style: flex('0.375rem') },
     h('p', { role: 'status', tabIndex: -1, ref: grab('result'), style: { ...(flow.kind === 'ok' ? bold : warn), margin: 0, fontSize: '0.875rem' } }, flow.kind === 'ok' ? t.ansSent(agent) : t[failText[flow.kind] || 'ansFail']),
-    flow.kind === 'ok' ? null
+    flow.kind === 'ok' || flow.kind === 'gone' ? null
       : sure
         ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '0.5rem' } },
             go ? h('button', { type: 'button', style: small, ...ring, onClick: go }, t.open) : null,
@@ -4477,6 +4611,12 @@ async function discuss(profile, title, question, head, fallback) {
 // how long it waits and its options. A fact or an option can be answered here; everything else is one button that opens the console.
 function Ask({ c, row, t, w, name, base, label, detail }) {
   const pk = useGate()
+  const me = useMe()
+
+  // M649: a viewer may answer nothing, so is offered nothing to press or type.
+  if (me.data && me.data.viewer) c = { ...c, fact: '', pick: '' }
+
+  shownAsk(c)
   const kind = Object.hasOwn(t.kinds, c.kind) && t.kinds[c.kind]
   const head = c.what === 'decision' ? w('Needs your decision') : Object.hasOwn(t.heads, c.what) ? t.heads[c.what] : c.what
   const opts = c.groups.length > 0
@@ -8521,11 +8661,15 @@ function TopItem({ row, tk, t, w, last }) {
         c.high && h('span', { style: high }, t.high),
         h('span', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.76rem' } }, bits.join(' · '))),
       why ? h('span', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.76rem' } }, why.why) : null),
-    go ? h('button', { type: 'button', style: { ...button, minHeight: tapMin('2.1rem') }, 'aria-label': t.openItem(row.title || t.untitled), ...ring, onClick: go }, t.view) : null)
+    go ? h('button', { type: 'button', style: { ...button, minHeight: tapMin('2.1rem') }, 'aria-label': t.openItem(row.title || t.untitled), ...ring, onClick: go }, t.view) : null,
+    h(AnswerHere, { row, tk, t, w, only: anyAsk }))
 }
 
 function TopThree({ tk, t, w, go }) {
-  const rows = tk.top || tk.rows.slice(0, TOP_ITEMS)
+  const first = tk.top || tk.rows.slice(0, TOP_ITEMS)
+  // M649: the one an answer is under way on stays drawn until the page is left, also when it has moved down or left the list.
+  const held = ANS.flow && !first.some(r => r.key === ANS.flow.ticketId) ? ANS.flow : null
+  const rows = held ? [...first, tk.rows.find(r => r.key === held.ticketId) || answeredRow(held)] : first
   const S = tk.stuck.total
   const A = tk.asks
   const T = tk.total
@@ -8534,10 +8678,10 @@ function TopThree({ tk, t, w, go }) {
     S ? w(S === 1 ? 'And {n} mission is stuck: nothing has moved it for days.' : 'And {n} missions are stuck: nothing has moved them for days.', { n: S }) : ''
   ].filter(Boolean).join(' ')
 
-  return block('top', rows.length === 1 ? t.topOne : t.topMany(rows.length), [
+  return block('top', !T ? t.hereDone : rows.length === 1 ? t.topOne : t.topMany(rows.length), [
     h('ul', { key: 'r', style: listBox }, rows.map((r, i) => h(TopItem, { key: r.key, row: r, tk, t, w, last: i === rows.length - 1 }))),
     line ? h('p', { key: 'l', style: quiet2 }, line) : null
-  ], btn(t.allWaiting(T), go, 'all', { ...linkBtn, color: PRIMARY, fontWeight: 700 }))
+  ], T && btn(t.allWaiting(T), go, 'all', { ...linkBtn, color: PRIMARY, fontWeight: 700 }))
 }
 // M630: Home names what failed today: routines (error, result not delivered, blocked on its config) and agent runs (failed, cut short, rate limited, stuck). The routine
 // rule is the web console's (dist/hermes.js attentionReasons); the runs are GET /health/today. A read that failed is said, and then nothing claims that nothing failed.
@@ -9095,6 +9239,8 @@ function HomePage() {
   const scope = useScope()
 
   useAnswerFlow()
+  // M649: Home can hold an answer too, so leaving it stops the hold, as on the other two pages.
+  usePageAnswers(scope)
   useEffect(() => resetUI, [scope])
   useDemo()
 
@@ -9132,7 +9278,13 @@ function HomePage() {
   else {
     const go = () => host.navigate(PATH)
     // M624: something waiting is drawn as the three that come first; every other state (nothing, failed, not counted) stays the console's own card.
-    body.push(okT && !err && tk.total > 0
+    // M649: a send that ended after its card was gone still says how it ended, once.
+    const lost = okT && ANS.last && !ANS.flow && !tk.rows.some(r => r.card && r.card.asks.some(a => (a.fact || a.pick) === ANS.last.askId)) ? ANS.last : null
+
+    if (lost) lost.seen = true
+    if (lost) body.push(h('p', { key: 'last', role: 'status', style: bold }, (lost.kind === 'ok' ? t.ansLastOk : lost.kind === 'unsure' ? t.ansLastUnsure : t.ansLastNo)(lost.title || t.untitled)))
+
+    body.push(okT && !err && (tk.total > 0 || ANS.flow)
       ? h(TopThree, { key: 'ny', tk, t, w, go })
       : h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, cause: tickets.error, w, t, go, sure, chats, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
   }
@@ -9292,19 +9444,30 @@ const CARD_ID = /^t_[0-9a-f]{4,32}$/
 function ChatCard({ id, board }) {
   const t = useLang()
   useDemo()
-  const q = useQuery({ queryKey: [ID, 'chatcard', useScope(), board, id], queryFn: () => get(`/kanban/tasks/${enc(id)}?board=${enc(board)}`), staleTime: 60000, refetchInterval: 120000, refetchOnWindowFocus: false, retry: 0 })
+  useAnswerFlow()
+  const scope = useScope()
+
+  useEffect(() => enterScope(scope), [scope])
+
+  const q = useQuery({ queryKey: [ID, 'chatcard', scope, board, id], queryFn: () => get(`/kanban/tasks/${enc(id)}?board=${enc(board)}`), staleTime: 60000, refetchInterval: 120000, refetchOnWindowFocus: false, retry: 0 })
   const k = q.data && isObj(q.data.task) && text(q.data.task.id) === id ? q.data.task : null
+  // M649: what this card asks, from the tickets read; its buttons are the owner's alone (AnswerHere asks /me). The reply's words only name the card.
+  const tickets = useTickets(Boolean(k))
 
   if (!k) return null
 
   const open = openCard(board, id)
+  const tk = ok(tickets.data) ? tickets.data : null
+  const only = a => a.task === id && (!board || a.board === board)
+  const row = tk && (tk.rows.find(r => r.card.asks.some(only)) || (ANS.flow && hereOf(ANS.flow.askId) && only(hereOf(ANS.flow.askId)) ? tk.rows.find(r => r.key === ANS.flow.ticketId) || answeredRow(ANS.flow) : null))
 
   return h('div', { role: 'group', 'aria-label': t.cardMade, style: { ...line, background: CARD, padding: '0.6rem 0.75rem', margin: '0.4rem 0', display: 'flex', flexWrap: 'wrap', gap: '0.4rem 0.75rem', alignItems: 'center', justifyContent: 'space-between' } },
     h('div', { style: flex('0.1rem', { minWidth: 0, flex: '1 1 12rem' }) },
       h('span', { style: { ...muted, fontSize: '0.72rem' } }, t.cardMade),
       h('span', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '0.9rem' } }, safeLine(k.title, MAX_TITLE) || t.untitled),
       h('span', { dir: 'auto', style: { ...muted, fontSize: '0.78rem' } }, [safeLine(k.status, 30), safeLine(k.assignee, 40)].filter(Boolean).join(' · '))),
-    open ? h('button', { type: 'button', style: { ...button, minHeight: tapMin('2rem') }, ...ring, onClick: () => { if (!answering()) open() } }, t.cardOpen) : null)
+    open ? h('button', { type: 'button', style: { ...button, minHeight: tapMin('2rem') }, ...ring, onClick: () => { if (!answering()) open() } }, t.cardOpen) : null,
+    row ? h(AnswerHere, { row, tk, t, w: t.w, only, ticket: true }) : null)
 }
 
 const chatCardDirective = {
@@ -9621,6 +9784,93 @@ Object.assign(STRINGS.fr, {
   fixAsk: how => `Ceci a échoué\u00a0: ${how}. Cherchez la cause et proposez une correction. Ne changez rien avant mon accord.`,
   fixHead: 'Quelque chose a échoué\u00a0:'
 })
+// M649: answering where the card is shown (Home's first three, a card in a chat). The same test as the Waiting page (`takes`: a fact ask, nothing that wants the
+// passkey) and the same flow (review, hold with Undo, one send): this part draws and writes nothing itself. Everything from an agent is a React child, never markup,
+// and nothing here is pressed or chosen for the owner.
+const HERE_FOLD = 600
+// The asks this page has drawn, by id: one that leaves the list while its answer is under way is still drawn, to say what happened.
+const HERE = new Map()
+const hereOf = askId => HERE.get(askId)
+const anyAsk = () => true
+const answeredRow = flow => ({ key: flow.ticketId, who: '', title: flow.title, at: 0, asks: 0, card: { asks: [], blocks: 0, board: '' } })
+
+function AnswerHere({ row, tk, t, w, only, ticket }) {
+  useAnswerFlow()
+
+  const me = useMe()
+  const open = row.card.asks.filter(only)
+  const can = open.filter(a => (a.fact || a.pick) && a.whole)
+  const flow = ANS.flow && ANS.flow.ticketId === row.key ? ANS.flow : null
+  const left = flow && !can.some(a => a.id === flow.askId) && hereOf(flow.askId) && only(hereOf(flow.askId)) ? hereOf(flow.askId) : null
+
+  for (const a of can) HERE.set(a.id, a)
+
+  useEffect(() => {
+    if (left && (flow.stage === 'review' || flow.stage === 'hold')) goneNow(ptWhole(tk) ? 'gone' : 'cancelled')
+  }, [left ? `${flow.id}:${flow.stage}` : ''])
+
+  const asks = left ? [...can, left] : can
+  const long = open.some(a => (a.fact || a.pick) && !a.whole)
+  const name = (tk.names && tk.names.get(row.who)) || (row.who ? cap1(row.who) : (flow && flow.agent) || '')
+  const go = ticketGo(row.key)
+  const note = { ...muted, ...wrap, margin: 0, fontSize: '0.8rem' }
+
+  // Answering here is the owner's: a viewer may not answer, and a colleague's own rights are used on the Waiting page.
+  if (!(me.data && me.data.owner)) return null
+
+  // With nothing to answer here, a card in a chat still says where it is answered; Home's own View button does.
+  if (!asks.length && !long && !(ticket && open.length)) return null
+
+  return h('div', { style: flex('0.6rem', { flex: '1 1 100%', minWidth: 0 }) },
+    asks.map(c => h(HereAsk, { key: c.id, c, row, t, w, name, go, gone: c === left, ticket })),
+    long ? h('p', { key: 'long', style: note }, t.hereLong) : asks.length && open.length > can.length ? h('p', { key: 'other', style: note }, t.hereOther) : null,
+    ticket && go && open.length > can.length ? h('button', { key: 'go', type: 'button', style: { ...button, alignSelf: 'flex-start' }, ...ring, onClick: go }, t.hereTicket) : null)
+}
+
+// One ask: the question whole (a long one unfolds first), then its options, each with all of its words, then the box.
+function HereAsk({ c, row, t, w, name, go, gone, ticket }) {
+  useAnswerFlow()
+
+  const id = c.fact || c.pick
+
+  shownAsk(c)
+
+  const long = chars(c.said).length > HERE_FOLD
+  const unfolded = !long || UI.open.has(`h:${c.id}`)
+  const open = unfolded || mine(id)
+  const shown = open ? c.said : chars(c.said).slice(0, HERE_FOLD).join('').trimEnd() + '…'
+  // Home keeps the box for one's own words behind one button, unless words are already there; a chat's card shows it.
+  const own = ticket || mine(id) || Boolean(draftOf(id)) || UI.open.has(`w:${c.id}`)
+  const ownWords = c.pick ? w('Or answer in your own words') : t.hereOwn
+  const off = busy() || (mine(id) && ANS.flow.stage !== 'review')
+
+  return h('div', { role: 'group', 'aria-label': t.hereQuestion(row.title || t.untitled), style: flex('0.45rem', { ...line, background: PANEL, padding: '0.65rem 0.75rem' }) },
+    // Home's row already says why it is high.
+    ticket && c.why ? h('div', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '0.85rem' } }, c.why) : null,
+    shown ? h('div', { dir: 'auto', style: { ...flex('0.4rem'), ...wrap, fontSize: '0.84rem' } }, ...paras(shown, `${c.id}:h`)) : null,
+    long && !mine(id) ? h('button', { key: 'fold', type: 'button', 'aria-expanded': unfolded ? 'true' : 'false', style: { ...button, alignSelf: 'flex-start', fontSize: '0.75rem' }, ...ring, onClick: () => flip(`h:${c.id}`) }, unfolded ? w('Show less') : w('Read all ({n} characters)', { n: chars(c.said).length })) : null,
+    !open ? h('p', { key: 'unfold', style: { ...muted, margin: 0, fontSize: '0.8rem' } }, t.hereUnfold) : null,
+    open && c.pick && !gone
+      ? c.groups.map((g, i) => h('div', { key: `g${i}`, role: 'group', 'aria-label': g.label || w('Your decision'), style: flex('0.3rem') },
+          g.letter || g.label ? h('div', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '0.8rem' } }, [g.letter, g.label].filter(Boolean).join(' · ')) : null,
+          g.opts.map(o => {
+            const on = chosen(id, o.code, o.asks)
+            const words_ = [
+              h('span', { key: 'c', style: { flex: 'none', fontFamily: MONO, fontSize: '0.75rem', fontWeight: 700 } }, o.code),
+              h('span', { key: 'w', dir: 'auto', style: { flex: '1 1 10rem', minWidth: 0, overflowWrap: 'anywhere', fontSize: '0.84rem' } }, o.all),
+              o.rec ? h('span', { key: 'r', style: { flex: 'none', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase' } }, w('Recommended')) : null
+            ]
+            const box = { ...line, background: CARD, color: PRIMARY, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.25rem 0.5rem', minHeight: tapMin('2.25rem'), padding: '0.45rem 0.7rem' }
+
+            // "Keep it blocked" is a Park, not an answer: it is the ticket's. A code the console does not take is shown, and answered in words.
+            return o.keep || !CODE.test(o.code)
+              ? h('div', { key: o.code, style: box }, words_, o.keep ? h('span', { key: 'k', style: { ...muted, fontSize: '0.75rem' } }, t.hereKeep) : null)
+              : h('button', { key: o.code, type: 'button', 'aria-pressed': on ? 'true' : 'false', disabled: off, style: { ...box, textAlign: 'start', font: 'inherit', cursor: 'pointer', ...(on ? { borderColor: PRIMARY, background: PRIMARY, color: INVERSE } : null) }, ...ring, onClick: () => (o.asks ? seeding(id, o.code) : reviewing(id, row.key, name, row.title, o.code)) }, words_)
+          })))
+      : null,
+    open && !own ? h('button', { key: 'own', type: 'button', style: { ...button, alignSelf: 'flex-start' }, ...ring, onClick: () => { ANS.focus = 'box'; flip(`w:${c.id}`) } }, ownWords) : null,
+    open && own ? h(AnswerBox, { key: id, askId: id, ticketId: row.key, agent: name, title: row.title, full: c.full, cutOff: false, lab: c.q ? w('Your answer to the question, in your own words') : /^[A-Z][0-9]{1,2}:/.test(draftOf(id)) ? w('The value it is waiting for') : w('Or answer in your own words'), hint: w("Sent to the agent's own thread, as written, before the task leaves blocked."), ph: w('In your own words. It reaches the agent unedited.'), go, t }) : null)
+}
 // >>> staff-manage (M617): the console's "Manage your staff" for the agent on this page, and its skill switches, without leaving the app.
 // The same routes and the same words as the console (staff.js, skills.js, memory_edit.js). Each write goes through stDoor, once, after a confirm (the two soul
 // routes after their own press), and the page then says what Hermes holds, never what was asked. A soul is only staged: approving it is the passkey's, on its ticket.
