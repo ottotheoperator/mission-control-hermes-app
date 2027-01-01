@@ -1,4 +1,4 @@
-// page-version: 1.27.0 (raise with every change, or the app offers no update)
+// page-version: 1.28.0 (raise with every change, or the app offers no update)
 // desktop/plugin.js - the console's native pages in the Hermes app: "Waiting for you", "Home", "Your squad", "Projects" (each project's Kanban board) and a card.
 //
 // READ ONLY, with narrow exceptions. "Waiting for you" draws the console's My Tickets (the tickets and stuck missions that wait on you) and Home
@@ -26,7 +26,7 @@ import { createElement as reactH, useEffect, useState } from 'react'
 const ID = 'mission-control'
 const { ROUTES_AREA, SIDEBAR_NAV_AREA, SIDEBAR_NAV_PREFS_AREA, STATUSBAR_AREAS, THEMES_AREA, gatewayActivationEpoch, host, queryClient, useQuery, useValue } = SDK
 const TAG = ID.split('-').slice(2).join('-') // the id is two words, then whatever the installer added
-const PAGE_VERSION = '1.27.0' // the first line's number, shown at the foot of Home
+const PAGE_VERSION = '1.28.0' // the first line's number, shown at the foot of Home
 const PATH = `/${ID}-waiting`
 const SQUAD_PATH = `/${ID}-squad`
 const HOME_PATH = `/${ID}-home`
@@ -4718,6 +4718,7 @@ function Stuck({ row, t, w, base, label, face, project, color }) {
   useAnswerFlow()
 
   const c = row.card
+  const why = useAttention().data?.cards.find(x => x.task_id === c.task && x.board === c.board)
   const name = label || cap1(row.who)
   const here = goTo(ticketLink(base, row.key))
   const mission = missionLink(base, c.board, c.task)
@@ -4737,6 +4738,7 @@ function Stuck({ row, t, w, base, label, face, project, color }) {
         h('div', { style: { ...muted, fontSize: '0.78rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' } }, w('Asked by the console'), mission ? btn(w('View the mission'), goTo(mission), 'view', { ...linkBtn, minHeight: tapMin('0'), padding: 0, fontSize: '0.75rem', color: PRIMARY, textDecoration: 'underline' }) : null))),
     c.q ? h('div', { dir: 'auto', style: { ...wrap, fontWeight: 600, fontSize: '0.95rem' } }, c.q) : null,
     h('div', { dir: 'auto', style: { ...muted, ...wrap, fontSize: '0.8rem' } }, said),
+    why ? h('div', { dir: 'auto', style: { ...wrap, fontSize: '0.8rem' } }, why.cause, ' ', why.fix) : null,
     h(StuckActions, { row, c, t, w }),
     h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem 0.5rem' } }, btn(w('Open in Mission Control'), here, 'open')),
     handoff(t.ptBrowser, false, 'h'))
@@ -4796,6 +4798,7 @@ function Page() {
   const w = t.w
   const tickets = useTickets()
   const chats = chatState(useChatWaits()) // "nothing is waiting" is not said over an agent waiting inside a chat
+  const att = attState(useAttention())
   const scope = useScope()
 
   usePageAnswers(scope)
@@ -4843,6 +4846,7 @@ function Page() {
   const name = r => (tk.names && tk.names.get(r.who)) || ''
   const base = url || ''
 
+  body.push(h(Attention, { key: 'ft', t, base, onWaiting: true }))
   if (ok(tk) && tk.more) body.push(h('p', { key: 'cap', role: 'status', style: warn }, t.tixMore(tk.rows.length, nT)))
   if (ok(tk) && (nT || nS)) body.push(h(Filters, { key: 'f', rows: tr, stuck: sr, w }))
 
@@ -4881,7 +4885,7 @@ function Page() {
     rows.length > shown.length && body.push(btn(w('Show all {n}', { n: rows.length }), redo(() => { UI.show = Infinity }), 'show', { ...button, alignSelf: 'flex-start' }))
   }
 
-  if (ok(tk) && !tStale && !shown.length && !stuck.length && chats.clear) {
+  if (ok(tk) && !tStale && !shown.length && !stuck.length && chats.clear && att.clear) {
     body.push(h('p', { key: 'none', role: 'status', style: muted }, w(UI.labels.size && nT ? 'No ticket carries the chosen labels.' : UI.aging && (nT || nS) ? 'Nothing here is aging.' : 'Nothing is waiting on you.')))
   }
 
@@ -8054,6 +8058,7 @@ const PT_LIMIT = 30000
 const PT_ALLOWED = new Set([
   'POST /tickets/{id}/park',
   'POST /tickets/{id}/later',
+  'POST /attention/hide',
   'POST /tickets/{id}/discard',
   'POST /tickets/{id}/acknowledge',
   'POST /kanban/tasks/{id}/nudge',
@@ -8075,6 +8080,8 @@ async function ptDoor(verb, path, body) {
 
   return within(CTX.rest(path, o), PT_LIMIT)
 }
+// M650: hide or bring back one entry of the follow-up list; it changes the console's own note only.
+const ftHide = (key, how) => ptDoor('POST', '/attention/hide', { key, how, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
 // What each press sends: the route and the body, exactly.
 const ptSpec = f => {
   if (f.verb === 'park') return ['POST', `/tickets/${enc(f.ticketId)}/park`, { ask_id: f.askId, note: String(f.note || '') }]
@@ -8569,6 +8576,63 @@ function LaterList({ rows, t, names }) {
         h('span', { style: { ...muted, fontSize: '0.8rem' } }, [x.who ? officeLabel('', (names && names.get(x.who)) || '', x.who) : '', x.until ? t.laterUntil(dayWords(x.until)) : ''].filter(Boolean).join(' · '))),
       act(t.laterBack, bringBack(x), 'back', laterButton)))))
 }
+// M650: GET /attention.
+const useAttention = () => {
+  const q = useQuery({ queryKey: [ID, 'attention', useScope()], queryFn: () => get('/attention').then(a => { if (!a?.faults) throw new Error('no list'); return a }), staleTime: 60000, refetchInterval: 120000, retry: 0 })
+  return { ...q, data: q.data?.faults ? q.data : undefined }
+}
+
+function attState(q) {
+  const d = q.data
+  const n = d ? d.faults.length + d.cards.length : 0
+  const sure = chatsClosed(q) || (!!d && !d.unread.length && !q.isError)
+
+  return { n, sure, clear: sure && !n, looking: !d && !q.isError }
+}
+
+const ftJobs = d => (d ? [...d.faults, ...d.hidden].filter(x => x.key.startsWith('fault:')) : [])
+
+// Waiting lists tickets and stuck cards already.
+function Attention({ t, base, onWaiting }) {
+  const q = useAttention()
+  const [open, setOpen] = useState(false)
+  const [all, setAll] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const d = q.data
+
+  if (chatsClosed(q) || (!d && !q.isError)) return null
+
+  const { faults = [], hidden = [], unread = [t.ftUnread] } = d || {}
+  const cards = d ? d.cards.filter(c => !(onWaiting && c.stuck)) : []
+  const rows = all ? [...faults, ...cards] : [...faults.slice(0, 5), ...cards.slice(0, 5)]
+  const more = faults.length + cards.length - rows.length
+  const old = !onWaiting && d && d.question_line
+
+  if (d && !rows.length && !old && !hidden.length && !unread.length) return null
+
+  const set = (key, how) => () => ftHide(key, how).then(() => setFailed(false), () => setFailed(true)).then(q.refetch)
+  const small = (label, onClick, key) => btn(label, onClick, key, { ...linkBtn, padding: 0, alignSelf: 'flex-start' })
+  const line = (key, ...kids) => h('li', { key, dir: 'auto', style: { ...flex('0.2rem'), listStyle: 'none', padding: '0.7rem 1rem', borderBottom: STROKE } }, ...kids)
+
+  return block('attention', t.ftTitle, [
+    rows.length ? h('ul', { key: 'r', style: listBox }, rows.map(x => line(x.key,
+      h('span', { style: { ...wrap, fontSize: '0.9rem', fontWeight: 600 } }, x.title, h('span', { style: { ...muted, fontWeight: 400 } }, ` · ${[x.who, ago(t, x.since)].filter(Boolean).join(' · ')}`)),
+      h('span', { style: { ...wrap, fontSize: '0.8rem' } }, x.cause, ' ', h('span', { style: muted }, x.fix)),
+      h('span', { style: { display: 'flex', flexWrap: 'wrap', gap: '0 0.9rem' } },
+        small(t.view, goTo(x.task_id ? missionLink(base, x.board, x.task_id) : screenLink(base, ROUTINES_HASH)), 'o'), x.job_id ? fixIt(t, { agent: x.who, what: x.title, how: x.cause }) : null,
+        small(t.laterTomorrow, set(x.key, 'tomorrow'), 't'), small(t.laterWeek, set(x.key, 'next_week'), 'w'), small(t.ftHide, set(x.key, 'dismiss'), 'h'))))) : null,
+    more > 0 ? small(t.ftMore(more), () => setAll(true), 'm') : null,
+    old ? small(old, () => host.navigate(PATH), 'q') : null,
+    ...unread.map((s, i) => h('p', { key: `u${i}`, role: 'status', style: warn }, s)),
+    failed ? h('p', { key: 'f', role: 'status', style: warn }, t.pfAboutNot) : null,
+    hidden.length ? small(t.ftHidden(hidden.length), () => setOpen(!open), 'n') : null,
+    open && hidden.length ? h('ul', { key: 'hl', style: listBox }, hidden.map(x => line(x.key, h('span', { style: { ...wrap, fontSize: '0.85rem' } }, x.title), small(t.ftShow, set(x.key, 'show'), 's')))) : null
+  ])
+}
+
+Object.assign(STRINGS.en, { ftTitle: 'Needs follow-up', ftHide: 'Hide', ftShow: 'Show again', ftMore: n => `and ${n} more`, ftHidden: n => `Hidden (${n})`, ftUnread: 'The follow-up list could not be read.' })
+Object.assign(STRINGS.nl, { ftTitle: 'Blijft openstaan', ftHide: 'Verberg', ftShow: 'Weer tonen', ftMore: n => `en nog ${n}`, ftHidden: n => `Verborgen (${n})`, ftUnread: 'De opvolglijst kon niet worden gelezen.' })
+Object.assign(STRINGS.fr, { ftTitle: 'À suivre', ftHide: 'Masquer', ftShow: 'Réafficher', ftMore: n => `et ${n} de plus`, ftHidden: n => `Masqués (${n})`, ftUnread: 'La liste de suivi n’a pas pu être lue.' })
 // M624: Home opens with one sentence (who is working, how many things need you) and the three waiting items that come first, each with why. The order is the
 // server's own (high first, then newest), so Home, Waiting and the console agree. "Who is working" is the roster read only; when it is unknown the clause is left out.
 const TOP_ITEMS = 3
@@ -8620,8 +8684,9 @@ const onlyTop = (list, of) => {
 }
 
 // The sentence. "Nothing needs you" only when the tickets were read whole and no chat waits (or that could not be read); a partial or old read says "at least".
-function Headline({ tk, sure, err, working, chats, handled, t }) {
-  const n = tk ? tk.total : 0
+function Headline({ tk, sure: whole, err, working, chats, att, handled, t }) {
+  const n = (tk ? tk.total : 0) + att.n
+  const sure = whole && att.sure
   const part = workingLine(t, working)
   let need = ''
 
@@ -8704,9 +8769,15 @@ const useToday = () => useQuery({ queryKey: [ID, 'today', useScope()], queryFn: 
 
 // What failed, as rows of one shape: { key, what, who, how }: today's first (routines, the fleet watch's open faults, runs), then routines whose error is older or
 // that are paused. A routine already named is not named again for its run.
-function wrongRows(t, cron, today, nameOf) {
+function wrongRows(t, cron, today, nameOf, att) {
+  // M650: not said twice.
+  const listed = ftJobs(att)
+  const held = new Set(listed.map(x => x.key))
+  const all = isObj(cron) && Array.isArray(cron.jobs) ? cron.jobs.filter(isObj) : []
+  const mine = j => held.has(`fault:${j.profile}:${j.id}`)
+  const said = [...listed.map(x => `${x.key.split(':')[1]}\n${x.title}`), ...all.filter(mine).map(j => `${j.profile}\n${text(j.name)}`)]
   const who = id => (id ? nameOf(id) : '')
-  const jobs = isObj(cron) && Array.isArray(cron.jobs) ? cron.jobs.filter(isObj) : []
+  const jobs = all.filter(j => !mine(j))
   const d = isObj(today) ? today : {}
   const began = (isObj(d.day) && Number(d.day.start)) || Date.now() / 1000 - 86400
   const routines = jobs.map((j, i) => ({ j, i, kinds: cronKinds(j) })).filter(x => x.kinds.length).map(({ j, i, kinds }) => {
@@ -8717,9 +8788,9 @@ function wrongRows(t, cron, today, nameOf) {
     return { key: `j${i}`, what: safeLine(j.name || j.id, 80), name: text(j.name), profile: text(j.profile), agent: text(j.profile), who: who(text(j.profile)), how: [...kinds.map(k => t[KIND_WORD[k]]), age].filter(Boolean).join(', '), routine: true, old: Boolean(age) }
   })
   const list = v => (Array.isArray(v) ? v.filter(isObj) : [])
-  const named = new Set(routines.map(r => `${r.profile}\n${r.name}`))
+  const named = new Set([...said, ...routines.map(r => `${r.profile}\n${r.name}`)])
   const runRow = (key, x, what, how) => ({ key, what: safeLine(what, 80) || t.runUnnamed, agent: text(x.agent), who: who(text(x.agent)), how })
-  const faults = list(isObj(d.needs_a_look) && d.needs_a_look.faults).map((x, i) => ({ ...runRow(`w${i}`, { agent: x.profile }, x.job_name, t.watchFault) }))
+  const faults = list(isObj(d.needs_a_look) && d.needs_a_look.faults).filter(x => !said.includes(`${text(x.profile)}\n${text(x.job_name)}`)).map((x, i) => ({ ...runRow(`w${i}`, { agent: x.profile }, x.job_name, t.watchFault) }))
   const failed_ = list(isObj(d.needs_a_look) && d.needs_a_look.failed_runs)
     .filter(x => !(x.kind === 'cron_execution' && named.has(`${text(x.agent)}\n${text(x.name)}`)))
     .map((x, i) => runRow(`f${i}`, x, x.name || x.trigger, x.count > 1 ? t.runFailedN(x.count) : t.runFailed))
@@ -8735,11 +8806,12 @@ const watchGap = (t, w_) => (!isObj(w_) ? '' : w_.available === false ? t.watchU
 function WentWrong({ t, w, base, names }) {
   const cron = useCron()
   const today = useToday()
+  const att = useAttention().data
   const cd = cron.data
   const td = today.data
   // A person who may not see the day (403) is told nothing about it.
   const closed = today.isError && statusOf(today.error) === 403
-  const rows = wrongRows(t, cd, td, id => officeLabel('', (names && names.get(id)) || '', id))
+  const rows = wrongRows(t, cd, td, id => officeLabel('', (names && names.get(id)) || '', id), att)
   const cronBad = (cron.isError && !cd) || Boolean(cd && !Array.isArray(cd.jobs))
   const gaps = [
     cronBad ? t.wrongNoRoutines : '',
@@ -8751,7 +8823,7 @@ function WentWrong({ t, w, base, names }) {
   ].filter(Boolean)
   const reading = (!cd && !cron.isError) || (!td && !today.isError)
 
-  if (closed && !rows.length && !gaps.length) return null
+  if (!rows.length && !gaps.length && (closed || ftJobs(att).length)) return null
 
   const go = base && screenLink(base, ROUTINES_HASH)
   const shown = rows.slice(0, WRONG_SHOW)
@@ -9050,7 +9122,7 @@ const listBox = { border: STROKE, borderRadius: '14px', background: CARD, overfl
 const quiet2 = { ...muted, margin: 0, fontSize: '0.875rem' }
 
 // What needs you when no ticket is drawn above (M624: waiting tickets are TopThree's), in the console's own states (the lane unread, no count, only stuck missions, nothing). `go` opens the app's own Waiting page.
-function NeedsYou({ tk, err, cause, w, t, go, sure, partial, chats }) {
+function NeedsYou({ tk, err, cause, w, t, go, sure, partial, chats, att }) {
   const T = tk ? tk.total : 0
   const S = tk ? tk.stuck.total : 0
   let tile
@@ -9083,6 +9155,10 @@ function NeedsYou({ tk, err, cause, w, t, go, sure, partial, chats }) {
     tile = chats.agents ? String(chats.agents) : '?'
     head = chats.agents ? t.needChats(chats.agents) : t.noTicketWaits
     line = chats.agents ? t.noTicketWaits : chats.looking ? t.waitLooking : t.waitUnread
+  } else if (!att.clear) {
+    tile = String(att.n || '?')
+    head = att.n ? t.needN(att.n) : t.noTicketWaits
+    line = att.n ? t.noTicketWaits : att.looking ? t.waitLooking : t.ftUnread
   } else {
     tile = '0'
     clear = true
@@ -9252,6 +9328,7 @@ function HomePage() {
   const feed = useFeed()
   const work = useWorking()
   const chats = chatState(useChatWaits())
+  const att = attState(useAttention())
   const handled = useHandled()
   const tk = tickets.data
   const hm = home.data
@@ -9286,7 +9363,7 @@ function HomePage() {
 
     body.push(okT && !err && (tk.total > 0 || ANS.flow)
       ? h(TopThree, { key: 'ny', tk, t, w, go })
-      : h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, cause: tickets.error, w, t, go, sure, chats, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
+      : h(NeedsYou, { key: 'ny', tk: okT ? tk : null, err, cause: tickets.error, w, t, go, sure, chats, att, partial: Boolean(tickets.isError || (tk && tk.partial)) }))
   }
 
   const names = (okT && tk.names) || null
@@ -9296,14 +9373,14 @@ function HomePage() {
   body.push(h(Handled, { key: 'hd', q: handled, t, base, names: people }))
 
   // M631 then M630: who is stopped in a chat, then what failed, above the day's blocks.
-  body.push(h(ChatWaits, { key: 'cw', t, names: people }), h(WentWrong, { key: 'ww', t, w, base, names: people }), h(HomeSignals, { key: 'sig', t, names: people }))
+  body.push(h(ChatWaits, { key: 'cw', t, names: people }), h(Attention, { key: 'ft', t, base }), h(WentWrong, { key: 'ww', t, w, base, names: people }), h(HomeSignals, { key: 'sig', t, names: people }))
   body.push(h(Schedule, { key: 'sc', q: day, w, t, base }), h(ConsoleStatus, { key: 'cs', q: home, w }), h(Activity, { key: 'ac', q: feed, w, t, base }), h(Brief, { key: 'br', q: home, w, t, base, rows: okT ? tk.rows : [] }))
   body.push(openBtn(base || null, t), h(NoteSwitch, { key: 'note', t }), h(AppSwitches, { key: 'sw', t }), h('p', { key: 'pv', style: { ...muted, fontSize: '0.75rem', margin: 0 } }, t.pageVersion(PAGE_VERSION)))
 
   return h('div', { style: flex('0.75rem', { height: '100%', overflow: 'auto', padding: '2.25rem 1.5rem' }) },
     h('div', { style: flex('1.25rem', { width: '100%', maxWidth: '84rem', marginInline: 'auto' }) },
       h('h1', { style: { fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.2, letterSpacing: '-0.025em', margin: '0 0 0.25rem' } }, w(hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (name ? ', ' : ''), name ? h('span', { dir: 'auto', style: { textTransform: 'capitalize' } }, name) : null, '.'),
-      h(Headline, { tk: okT ? tk : null, sure, err, working: work.data && !work.isError ? work.data.names : null, chats, handled: handled.isError ? null : handledState(handled), t }),
+      h(Headline, { att, tk: okT ? tk : null, sure, err, working: work.data && !work.isError ? work.data.names : null, chats, handled: handled.isError ? null : handledState(handled), t }),
       ...body))
 }
 
