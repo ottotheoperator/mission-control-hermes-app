@@ -37,6 +37,10 @@ Beside what needs you, Home counts what was **handled for you today** (since loc
 
 **Needs follow-up** on Home and Waiting for you names a scheduled job that failed or did not run at its time and a ready card that nobody will pick up, each with the reason and what to do; on Home one line also counts the questions that have waited more than a week. A failed job stays until it succeeds. You can put an entry away for a day or a week, or hide it (for a job: until it has succeeded), and bring it back; that changes the console's own note only. A console without this list shows nothing here.
 
+## The web console without the classic dashboard
+
+From 1.29.0 the console plugin can show the whole web console on Hermes' Webapp address (`/dashboard-plugins/<plugin name>/webapp/open.html` there), behind the Webapp's sign-in. The classic dashboard keeps working. Links in Discord messages move only when you change the console address under **Ticket notifications**, push messages open the console where push was switched on, and approvals with a passkey are still given on the old address. Restart the Hermes gateway after installing it. Anyone who can sign in to the Webapp can use all of Hermes, so give that sign-in only to people you would give that.
+
 ## Watching the agents at work
 
 - A card an agent creates appears in that desktop chat, drawn only as far as the console confirms it. You can switch this off at the foot of Home. The app page switches this on the first time it can draw cards; until then nothing is added. In a phone app (and one that does not say what it is) a plain link to the card is added instead, to the console address configured on your host; with no address configured nothing is added. Telegram, e-mail and other channels get no extra text, and another plugin that rewrites the same reply wins over the card.
